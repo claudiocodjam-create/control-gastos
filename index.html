@@ -171,6 +171,10 @@ const isCompra = (r) => r.tipo === 'Compra' || r.tipo === 'Compra internacional'
 const mk = (r) => S.marcas.get(String(r.id)) || null;
 const est = (r) => { const m = mk(r); return (m && m.estado) || r.reembolso || ''; };
 const cob = (r) => { const m = mk(r); return (m && m.cobrar_a) || r.cobrar_a || ''; };
+const nn = (v) => Number(String(v == null ? '' : v).replace(/[^0-9-]/g, '')) || 0;
+const propio = (r) => { const m = mk(r); return nn(m && m.propio !== undefined && m.propio !== '' ? m.propio : r.propio); };
+const abono = (r) => { const m = mk(r); return nn(m && m.abono !== undefined && m.abono !== '' ? m.abono : r.abono); };
+const deuda = (r) => Math.max(0, r.monto - propio(r) - abono(r));
 const via = (r) => { const m = mk(r); if (m && m.viaje === '-') return ''; return (m && m.viaje) || r.viaje || ''; };
 const cat = (r) => { const m = mk(r); return (m && m.categoria) || r.categoria || 'Otros'; };
 const modDe = (r) => { const m = mk(r); if (m && m.modalidad) return m.modalidad; const c = m && m.categoria; return c ? ((S.cats.find((x) => x.categoria === c) || {}).nombre || '') : ''; };
@@ -330,9 +334,15 @@ function renderCats(R) {
 function renderCobrar() {
   const base = filtrar(S.rows, { cobra: [] });
   const s = (e) => base.filter((x) => est(x) === e);
-  const k = [['Pendiente', s('Pendiente')], ['Ya devuelto', s('Devuelto')], ['No corresponde', s('No corresponde')]];
-  $('kpisCobro').replaceChildren(...k.map(([t, rows]) => el('div', { className: 'card kpi' }, el('div', { className: 'mut', textContent: t }), el('div', { className: 'n', textContent: fmt(rows.reduce((a, x) => a + x.monto, 0)) }), el('div', { className: 'mut', textContent: rows.length + ' gastos' }))));
-  const pc = new Map(); s('Pendiente').forEach((x) => { const kk = cob(x) || 'Por asignar'; const o = pc.get(kk) || { n: 0, t: 0 }; o.n++; o.t += x.monto; pc.set(kk, o); });
+  const sum = (rows, f) => rows.reduce((a, x) => a + (Number(f(x)) || 0), 0);
+  const pend = s('Pendiente'), dev = s('Devuelto'), noc = s('No corresponde');
+  const k = [
+    ['Deuda pendiente', sum(pend, deuda), pend.length + ' gastos' + (sum(pend, abono) ? ' · ' + fmt(sum(pend, abono)) + ' ya abonado' : '')],
+    ['Ya devuelto', sum(dev, (x) => x.monto - propio(x)) + sum(pend, abono), dev.length + ' gastos + abonos parciales'],
+    ['Pagado por mí', sum(noc, (x) => x.monto) + sum(pend.concat(dev), propio), noc.length + ' gastos + partes propias'],
+  ];
+  $('kpisCobro').replaceChildren(...k.map(([t, v, sub]) => el('div', { className: 'card kpi' }, el('div', { className: 'mut', textContent: t }), el('div', { className: 'n', textContent: fmt(v) }), el('div', { className: 'mut', textContent: sub }))));
+  const pc = new Map(); pend.forEach((x) => { const kk = cob(x) || 'Por asignar'; const o = pc.get(kk) || { n: 0, t: 0 }; o.n++; o.t += deuda(x); pc.set(kk, o); });
   $('tbCobro').replaceChildren(...[...pc].sort((a, b) => b[1].t - a[1].t).map(([kk, o]) => {
     const on = S.f.cobra.length === 1 && S.f.cobra[0] === kk;
     const tr = el('tr', { className: on ? 'sel' : '' }, el('td', { textContent: (on ? '▸ ' : '') + kk }), el('td', { className: 'n', textContent: o.n }), el('td', { className: 'n', textContent: fmt(o.t) }));
@@ -344,16 +354,25 @@ function renderCobrar() {
   const viajes = [...new Set(S.rows.map((x) => x.viaje).filter(Boolean).concat([...S.marcas.values()].map((m) => m.viaje).filter((v) => v && v !== '-')))].sort((a, b) => a.localeCompare(b, 'es'));
   const g = new Map(); rows.forEach((x) => { const v = via(x) || 'Sin viaje'; (g.get(v) || g.set(v, []).get(v)).push(x); });
   [...g].sort((a, b) => b[1].reduce((m, x) => x.fecha > m ? x.fecha : m, '').localeCompare(a[1].reduce((m, x) => x.fecha > m ? x.fecha : m, ''))).forEach(([v, rs]) => {
-    const t = el('table'); t.append(el('thead', {}, el('tr', {}, ...['Fecha', 'Gasto', 'Monto', 'Viaje', 'Cobrar a', 'Estado'].map((h, i) => el('th', { className: i === 2 ? 'n' : '', textContent: h })))));
+    const t = el('table'); t.append(el('thead', {}, el('tr', {}, ...['Fecha', 'Gasto', 'Total', 'Pagué yo', 'Abonado', 'Deuda', 'Viaje', 'Cobrar a', 'Estado'].map((h, i) => el('th', { className: i >= 2 && i <= 5 ? 'n' : '', textContent: h })))));
     const tb = el('tbody');
     rs.sort((a, b) => a.fecha.localeCompare(b.fecha)).forEach((r) => {
       const sv = el('select'); sv.append(el('option', { value: '', textContent: 'Sin viaje' })); viajes.forEach((x) => sv.append(el('option', { value: x, textContent: x }))); sv.value = via(r); sv.onchange = () => guardar(r, { viaje: sv.value || '-' });
       const act = cob(r) || 'Por asignar'; const sc = el('select'); (COBROS.includes(act) ? COBROS : COBROS.concat([act])).forEach((x) => sc.append(el('option', { value: x, textContent: x }))); sc.value = act; sc.onchange = () => guardar(r, { cobrar_a: sc.value });
       const se = el('select'); ESTADOS.forEach(([x, l]) => se.append(el('option', { value: x, textContent: l }))); se.value = est(r); se.onchange = () => guardar(r, { estado: se.value });
-      tb.append(el('tr', {}, el('td', { textContent: fd(r.fecha) }), el('td', { className: 'c', textContent: r.comercio }), el('td', { className: 'n', textContent: fmt(r.monto) }), el('td', {}, sv), el('td', {}, sc), el('td', {}, se)));
+      const num = (campo, val) => { const i = el('input', { type: 'number', min: 0, step: 100, value: val || '', placeholder: '0' }); i.style.width = '90px'; i.onchange = () => {
+        const p = campo === 'propio' ? nn(i.value) : propio(r), a = campo === 'abono' ? nn(i.value) : abono(r);
+        if (p + a > r.monto) { aviso('Lo pagado por ti más lo abonado no puede superar el total (' + fmt(r.monto) + ').'); i.value = val || ''; return; }
+        const c = { [campo]: String(nn(i.value)) };
+        const e = est(r); if (r.monto - p - a <= 0 && e === 'Pendiente') c.estado = 'Devuelto'; else if (r.monto - p - a > 0 && e === 'Devuelto') c.estado = 'Pendiente';
+        guardar(r, c);
+      }; return i; };
+      const dd = deuda(r);
+      tb.append(el('tr', {}, el('td', { textContent: fd(r.fecha) }), el('td', { className: 'c', textContent: r.comercio }), el('td', { className: 'n', textContent: fmt(r.monto) }), el('td', { className: 'n' }, num('propio', propio(r))), el('td', { className: 'n' }, num('abono', abono(r))), el('td', { className: 'n', textContent: est(r) === 'Pendiente' ? fmt(dd) : '—' }), el('td', {}, sv), el('td', {}, sc), el('td', {}, se)));
     });
     t.append(tb);
-    grupo(c, v + ' (' + rs.length + ')', rs.reduce((a, x) => a + x.monto, 0), '', el('div', { className: 'tw' }, t), 'p:' + v);
+    const tg = rs.reduce((a, x) => a + (est(x) === 'Pendiente' ? deuda(x) : x.monto), 0);
+    grupo(c, v + ' (' + rs.length + ')', tg, '', el('div', { className: 'tw' }, t), 'p:' + v);
   });
 }
 function filasCobro() { return filtrar(S.rows).filter((x) => { const e = est(x); return e && (S.ver === 'todos' || e === S.ver); }); }
@@ -369,11 +388,14 @@ function exportarPdf() {
   let h = '<html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:11px;color:#222;margin:30px}h1{font-size:18px;margin:0 0 4px}.m{color:#666;margin:0 0 14px}h2{font-size:13px;margin:16px 0 4px;display:flex;justify-content:space-between;border-bottom:1px solid #999;padding-bottom:3px}table{width:100%;border-collapse:collapse}td{padding:3px 4px;border-bottom:1px solid #eee}td.n{text-align:right;white-space:nowrap}.t{font-size:14px;font-weight:bold;margin-top:18px;border-top:2px solid #222;padding-top:6px;display:flex;justify-content:space-between}</style></head><body>';
   h += '<h1>Gastos por cobrar' + (quien ? ' — ' + esc(quien) : '') + '</h1><p class="m">Claudio Codjambassis · generado el ' + esc(hoy) + ' · ' + esc(verTxt) + (S.f.desde || S.f.hasta ? ' · ' + esc(S.f.desde || 'inicio') + ' a ' + esc(S.f.hasta || 'hoy') : '') + '</p>';
   [...g].sort((a, b) => a[1].reduce((m, x) => x.fecha < m ? x.fecha : m, '9').localeCompare(b[1].reduce((m, x) => x.fecha < m ? x.fecha : m, '9'))).forEach(([v, rs]) => {
-    h += '<h2><span>' + esc(v) + ' (' + rs.length + ')</span><span>' + fmt(rs.reduce((a, x) => a + x.monto, 0)) + '</span></h2><table>';
-    rs.sort((a, b) => a.fecha.localeCompare(b.fecha)).forEach((r) => { h += '<tr><td style="width:80px">' + esc(fd(r.fecha)) + '</td><td>' + esc(r.comercio) + (varios ? ' [' + esc(cob(r) || 'Por asignar') + ']' : '') + '</td><td class="n">' + fmt(r.monto) + '</td></tr>'; });
+    const vx = (x) => (est(x) === 'Pendiente' ? deuda(x) : x.monto);
+    h += '<h2><span>' + esc(v) + ' (' + rs.length + ')</span><span>' + fmt(rs.reduce((a, x) => a + vx(x), 0)) + '</span></h2><table>';
+    rs.sort((a, b) => a.fecha.localeCompare(b.fecha)).forEach((r) => {
+      const det = (propio(r) || abono(r)) && est(r) === 'Pendiente' ? '<div style="color:#666;font-size:10px">Total ' + fmt(r.monto) + (propio(r) ? ' · pagué yo ' + fmt(propio(r)) : '') + (abono(r) ? ' · abonado ' + fmt(abono(r)) : '') + '</div>' : '';
+      h += '<tr><td style="width:80px">' + esc(fd(r.fecha)) + '</td><td>' + esc(r.comercio) + (varios ? ' [' + esc(cob(r) || 'Por asignar') + ']' : '') + det + '</td><td class="n">' + fmt(vx(r)) + '</td></tr>'; });
     h += '</table>';
   });
-  h += '<div class="t"><span>Total</span><span>' + fmt(rows.reduce((a, x) => a + x.monto, 0)) + '</span></div></body></html>';
+  h += '<div class="t"><span>Total' + (S.ver === 'Pendiente' ? ' adeudado' : '') + '</span><span>' + fmt(rows.reduce((a, x) => a + (est(x) === 'Pendiente' ? deuda(x) : x.monto), 0)) + '</span></div></body></html>';
   const titulo = 'Por cobrar' + (quien ? ' ' + quien : '') + ' ' + new Date().toISOString().slice(0, 10);
   $('pdfMsg').textContent = 'Generando PDF…'; $('btnPdf').disabled = true;
   google.script.run.withSuccessHandler((url) => { $('btnPdf').disabled = false; const a = el('a', { href: url, target: '_blank', textContent: 'Abrir PDF' }); $('pdfMsg').replaceChildren('Listo (guardado en tu Drive, carpeta "Reportes de gastos"): ', a); })
@@ -423,3 +445,4 @@ if (window.PW) cargar(); else pedirClave('');
 </script>
 </body>
 </html>
+
