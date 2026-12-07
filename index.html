@@ -87,6 +87,8 @@
 
   <nav class="tabs" id="tabs">
     <button class="tab on" data-t="resumen">Resumen</button>
+    <button class="tab" data-t="balance">Ingresos y gastos</button>
+    <button class="tab" data-t="comb">Combustible</button>
     <button class="tab" data-t="viajes">Por viaje</button>
     <button class="tab" data-t="cats">Por categoría</button>
     <button class="tab" data-t="cobrar">Por cobrar</button>
@@ -107,6 +109,51 @@
       <p class="mut">En cada movimiento (banco o Notion) eliges categoría (Modalidad de Notion) y estado de pago, y aprietas Guardar.</p>
       <div class="tw"><table><thead><tr><th>Fecha</th><th>Comercio</th><th>Categoría</th><th>Viaje</th><th>Zona</th><th>Banco</th><th class="n">Monto</th><th>Clasificar</th></tr></thead><tbody id="tbUlt"></tbody></table></div>
       <div class="row" style="margin-top:8px"><button class="btn" id="btnMas">Ver más</button><button class="btn" id="btnAct">Actualizar ahora</button><span class="mut" id="actInfo"></span></div>
+    </div>
+  </section>
+
+  <section class="pane" id="p-balance">
+    <div class="kpis" id="kpisBal"></div>
+    <div class="card"><h2>Ingresos y gastos por mes</h2><div class="chart"><canvas id="chBal"></canvas></div><p class="mut">Los gastos se cuentan completos y lo que te devuelven entra como ingreso. No incluye movimientos entre tus cuentas, cobros rechazados ni cargas de combustible que no pagaste tú.</p></div>
+    <div class="grid2">
+      <div class="card"><h2>Gastos por tipo</h2><div class="tw"><table><thead><tr><th>Tipo</th><th class="n">Total</th><th class="n">%</th></tr></thead><tbody id="tbGrupos"></tbody></table></div></div>
+      <div class="card"><h2>Ingresos por tipo</h2><div class="tw"><table><thead><tr><th>Tipo</th><th class="n">Total</th><th class="n">Movimientos</th></tr></thead><tbody id="tbIng"></tbody></table></div><p class="mut">Para corregir un ingreso (por ejemplo, marcar una transferencia como sueldo o reembolso), cambia su categoría en Últimos movimientos.</p></div>
+    </div>
+    <div class="card">
+      <h2>Agregar gasto o ingreso</h2>
+      <p class="mut">Para lo que no llega por correo: seguros, arriendo o dividendo, gastos comunes, colegio, isapre, sueldo, etc. Si se repite cada mes, márcalo y se agrega solo todos los meses.</p>
+      <div class="row">
+        <select id="mTipo"><option>Gasto</option><option>Ingreso</option></select>
+        <input type="date" id="mFecha">
+        <select id="mCat"></select>
+        <input id="mDesc" placeholder="Descripción (ej: Seguro auto)" style="flex:1 1 200px">
+        <input type="number" id="mMonto" placeholder="Monto" min="0" step="1" style="width:120px">
+        <select id="mVeh" title="Vehículo"></select>
+        <label class="mut"><input type="checkbox" id="mRec"> Se repite cada mes</label>
+        <label class="mut" id="mHastaL">hasta <input type="date" id="mHasta"></label>
+        <button class="btn pri" id="mGuardar">Agregar</button>
+      </div>
+      <div id="mMsg" class="mut" style="margin-top:6px"></div>
+      <div class="tw" style="margin-top:10px"><table><thead><tr><th>Desde</th><th>Tipo</th><th>Categoría</th><th>Descripción</th><th class="n">Monto</th><th>Se repite</th><th></th></tr></thead><tbody id="tbMan"></tbody></table></div>
+    </div>
+  </section>
+
+  <section class="pane" id="p-comb">
+    <div class="kpis" id="kpisVeh"></div>
+    <div class="card"><h2>Combustible por vehículo y mes</h2><p class="mut">Solo cargas pagadas por ti.</p><div class="chart"><canvas id="chVeh"></canvas></div></div>
+    <div class="card">
+      <h2>Cargas de combustible</h2>
+      <p class="mut">Asigna cada carga a un vehículo. Si otra persona cargó con tu cuenta Copec solo por los puntos, elige "No" en "¿Lo pagué yo?": queda en ese vehículo pero no suma a tus gastos.</p>
+      <div class="row" style="margin-bottom:8px">
+        <span class="mut">Vehículos:</span><span id="listaVeh" class="chips" style="margin:0"></span>
+        <input id="nuevoVeh" placeholder="Agregar vehículo (patente o nombre)" style="width:230px"><button class="btn" id="btnVeh">Agregar</button>
+      </div>
+      <div class="row" style="margin-bottom:8px">
+        <label class="mut">Ver <select id="fVeh"></select></label>
+        <span class="mut" id="loteTxt"></span><select id="loteVeh"></select><button class="btn" id="btnLote">Asignar</button>
+      </div>
+      <div class="tw"><table><thead><tr><th>Fecha</th><th>Carga</th><th>Fuente</th><th class="n">Monto</th><th>Vehículo</th><th>¿Lo pagué yo?</th></tr></thead><tbody id="tbComb"></tbody></table></div>
+      <div class="row" style="margin-top:8px"><button class="btn" id="btnMasComb">Ver más</button></div>
     </div>
   </section>
 
@@ -131,7 +178,7 @@
     </div>
   </section>
 
-  <p class="mut">Datos: avisos de BancoEstado, Banco de Chile, Santander y App Copec en Gmail (se actualizan cada hora) y tus gastos de Notion. <span id="infoNotion"></span></p>
+  <p class="mut">Datos: avisos de BancoEstado, Banco de Chile, Santander y App Copec en Gmail (se actualizan cada hora), tus gastos de Notion y lo que agregas a mano. <span id="infoNotion"></span></p>
 </div>
 
 <script>
@@ -156,10 +203,14 @@
 })();
 </script>
 <script>
-const S = { rows: [], marcas: new Map(), cats: [], catMap: new Map(), miZona: [], f: { anio: '2026', comunas: [], bancos: [], cats: [], viajes: [], personas: [], reembs: [], cobra: [], q: '', desde: '', hasta: '' }, ver: 'Pendiente', ultN: 25, abiertos: new Set(), charts: {} };
+const S = { rows: [], marcas: new Map(), cats: [], catMap: new Map(), miZona: [], f: { anio: '2026', comunas: [], bancos: [], cats: [], viajes: [], personas: [], reembs: [], cobra: [], vehs: [], q: '', desde: '', hasta: '' }, ver: 'Pendiente', ultN: 25, combN: 50, vehiculos: [], manuales: [], abiertos: new Set(), charts: {} };
 const COBROS = ['SAGREMAQ', 'BULLMAK', 'Familia (papá)', 'Casa Viña del Mar', 'ALEXIA', 'Claudio (propio)', 'Otro', 'Por asignar'];
 const ESTADOS = [['Pendiente', 'Pendiente (me deben)'], ['Devuelto', 'Ya devuelto'], ['No corresponde', 'No corresponde (gasto mío)']];
-const NOGASTO = ['Ingresos (transferencias)', 'Movimiento entre mis cuentas', 'Rechazado (no es gasto)'];
+const INGRESO_CATS = ['Ingresos (transferencias)', 'Sueldo', 'Reembolsos', 'Otros ingresos'];
+const NOGASTO = INGRESO_CATS.concat(['Movimiento entre mis cuentas', 'Rechazado (no es gasto)']);
+const GRUPO_DE = { 'Vivienda': 'Vivienda y servicios', 'Servicios básicos': 'Vivienda y servicios', 'Hogar': 'Vivienda y servicios', 'Seguros': 'Seguros', 'Salud': 'Salud y educación', 'Farmacia y salud': 'Salud y educación', 'Educación': 'Salud y educación', 'Combustible': 'Auto y transporte', 'Peajes y TAG': 'Auto y transporte', 'Estacionamiento': 'Auto y transporte', 'Transporte': 'Auto y transporte', 'Comida y restaurantes': 'Comida', 'Supermercado': 'Supermercado', 'Pagos de cuentas': 'Créditos, tarjetas y cuentas', 'Créditos y tarjetas': 'Créditos, tarjetas y cuentas', 'Transferencias a terceros': 'Transferencias a terceros', 'Efectivo (giros)': 'Efectivo (giros)' };
+const grupoDe = (c) => GRUPO_DE[c] || 'Compras y otros';
+const lab = (k2) => { const [y, m] = k2.split('-'); return ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][Number(m) - 1] + ' ' + y.slice(2); };
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-CL');
 const fd = (s) => { const p = String(s || '').slice(0, 10).split('-'); return p.length === 3 ? p[2] + '-' + p[1] + '-' + p[0] : s; };
@@ -177,6 +228,11 @@ const abono = (r) => { const m = mk(r); return nn(m && m.abono !== undefined && 
 const deuda = (r) => Math.max(0, r.monto - propio(r) - abono(r));
 const via = (r) => { const m = mk(r); if (m && m.viaje === '-') return ''; return (m && m.viaje) || r.viaje || ''; };
 const cat = (r) => { const m = mk(r); return (m && m.categoria) || r.categoria || 'Otros'; };
+const veh = (r) => { const m = mk(r); return (m && m.vehiculo) || r.vehiculo || ''; };
+const mio = (r) => { const m = mk(r); return !(m && m.mio === 'no'); };
+const cuenta = (r) => !(cat(r) === 'Combustible' && !mio(r));
+const esIngreso = (r) => r.tipo === 'Ingreso manual' || (r.tipo !== 'Gasto manual' && INGRESO_CATS.includes(cat(r)));
+const esGasto = (r) => !esIngreso(r) && !NOGASTO.includes(cat(r)) && r.tipo !== 'Rechazado' && cuenta(r);
 const modDe = (r) => { const m = mk(r); if (m && m.modalidad) return m.modalidad; const c = m && m.categoria; return c ? ((S.cats.find((x) => x.categoria === c) || {}).nombre || '') : ''; };
 
 function filtrar(rows, extra) {
@@ -190,8 +246,9 @@ function filtrar(rows, extra) {
     && (!f.personas.length || String(x.persona || '').split(', ').some((p) => f.personas.includes(p)))
     && (!f.reembs.length || f.reembs.includes(est(x)))
     && (!f.cobra.length || f.cobra.includes(cob(x) || 'Por asignar'))
+    && (!f.vehs.length || (cat(x) === 'Combustible' && f.vehs.includes(veh(x) || 'Sin asignar')))
     && (!f.desde || x.fecha >= f.desde) && (!f.hasta || x.fecha <= f.hasta)
-    && (!q || (x.comercio + ' ' + via(x) + ' ' + cat(x)).toLowerCase().includes(q)));
+    && (!q || (x.comercio + ' ' + via(x) + ' ' + cat(x) + ' ' + veh(x)).toLowerCase().includes(q)));
 }
 
 function aviso(txt, tipo) { const a = $('aviso'); a.replaceChildren(); if (txt) a.append(el('div', { className: 'msg ' + (tipo || 'err'), textContent: txt })); }
@@ -206,7 +263,7 @@ function infoAct(d) {
 }
 function aplicar(d) {
   {
-    S.rows = d.rows; S.miZona = d.miZona;
+    S.rows = d.rows; S.miZona = d.miZona; S.vehiculos = d.vehiculos || []; S.manuales = d.manuales || [];
     S.marcas = new Map(d.marcas.map((m) => [String(m.id), m]));
     S.cats = d.categorias.filter((c) => c.nombre).sort((a, b) => (Number(a.orden) || 0) - (Number(b.orden) || 0));
     S.catMap = new Map(S.cats.map((c) => [c.nombre, c.categoria || c.nombre]));
@@ -226,7 +283,7 @@ function guardar(r, cambios, btn) {
 }
 
 // ---------- Filtros ----------
-const GRUPOS = [['Zona', 'comunas', (r) => [r.comuna]], ['Banco o fuente', 'bancos', (r) => [r.banco]], ['Categoría', 'cats', (r) => [cat(r)]], ['Viaje o actividad', 'viajes', (r) => [via(r)]], ['Persona', 'personas', (r) => String(r.persona || '').split(', ')], ['Devolución', 'reembs', (r) => [est(r)]], ['Cobrar a', 'cobra', (r) => (est(r) ? [cob(r) || 'Por asignar'] : [])]];
+const GRUPOS = [['Zona', 'comunas', (r) => [r.comuna]], ['Banco o fuente', 'bancos', (r) => [r.banco]], ['Categoría', 'cats', (r) => [cat(r)]], ['Viaje o actividad', 'viajes', (r) => [via(r)]], ['Persona', 'personas', (r) => String(r.persona || '').split(', ')], ['Devolución', 'reembs', (r) => [est(r)]], ['Cobrar a', 'cobra', (r) => (est(r) ? [cob(r) || 'Por asignar'] : [])], ['Vehículo', 'vehs', (r) => (cat(r) === 'Combustible' ? [veh(r) || 'Sin asignar'] : [])]];
 function renderFiltros() {
   const cont = $('grupos'); const abiertos = new Set([...cont.querySelectorAll('details[open]')].map((d) => d.dataset.k));
   cont.replaceChildren();
@@ -252,7 +309,7 @@ function renderFiltros() {
 
 // ---------- Resumen ----------
 function sum(rows, f) { return rows.filter(f).reduce((s, x) => s + x.monto, 0); }
-function renderResumen(R) {
+function renderResumen(R, RA) {
   const compras = sum(R, isCompra), comb = sum(R, (x) => cat(x) === 'Combustible'), peaj = sum(R, (x) => cat(x) === 'Peajes y TAG');
   $('resumenTxt').textContent = (S.f.anio === 'todos' ? 'Todo el período' : S.f.anio) + ': compras por ' + fmt(compras) + ', combustible ' + fmt(comb) + ' y peajes ' + fmt(peaj) + '. Actualizado ' + ($('resumenTxt').dataset.act || '') + '.';
   const k = [['Compras', compras, R.filter(isCompra).length + ' compras'], ['Combustible', comb, R.filter((x) => cat(x) === 'Combustible').length + ' cargas'], ['Peajes y TAG', peaj, 'Pagados con tarjeta o registrados'], ['Transferencias a terceros', sum(R, (x) => cat(x) === 'Transferencias a terceros'), 'Sin movimientos entre tus cuentas'], ['Pagos de cuentas y tarjetas', sum(R, (x) => cat(x) === 'Pagos de cuentas'), 'Créditos, tarjetas y servicios']];
@@ -270,12 +327,15 @@ function renderResumen(R) {
   chart('chCat', 'bar', cs.map((c) => c[0]), [{ label: 'Compras', data: cs.map((c) => c[1]), backgroundColor: '#c96442' }], true);
   const top = new Map(); R.filter(isCompra).forEach((x) => { const o = top.get(x.comercio) || { v: 0, m: 0 }; o.v++; o.m += x.monto; top.set(x.comercio, o); });
   $('tbTop').replaceChildren(...[...top].sort((a, b) => b[1].m - a[1].m).slice(0, 10).map(([c, o]) => el('tr', {}, el('td', { className: 'c', textContent: c }), el('td', { className: 'n', textContent: o.v }), el('td', { className: 'n', textContent: fmt(o.m) }))));
-  renderUltimos(R);
+  renderUltimos(RA || R);
 }
 function chart(id, type, labels, datasets, horizontal) {
   if (!window.Chart) return;
   if (S.charts[id]) S.charts[id].destroy();
-  S.charts[id] = new Chart($(id), { type, data: { labels, datasets }, options: { indexAxis: horizontal ? 'y' : 'x', maintainAspectRatio: false, plugins: { legend: { display: datasets.length > 1 }, tooltip: { callbacks: { label: (c) => c.dataset.label + ': ' + fmt(c.raw) } } }, scales: { [horizontal ? 'x' : 'y']: { ticks: { callback: (v) => v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? '$' + Math.round(v / 1e3) + 'k' : '$' + v } } } } });
+  const st = datasets.some((d) => d.stack);
+  const sc = { x: { stacked: st }, y: { stacked: st } };
+  sc[horizontal ? 'x' : 'y'].ticks = { callback: (v) => Math.abs(v) >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e3 ? '$' + Math.round(v / 1e3) + 'k' : '$' + v };
+  S.charts[id] = new Chart($(id), { type, data: { labels, datasets }, options: { indexAxis: horizontal ? 'y' : 'x', maintainAspectRatio: false, plugins: { legend: { display: datasets.length > 1 }, tooltip: { callbacks: { label: (c) => c.dataset.label + ': ' + fmt(c.raw) } } }, scales: sc } });
 }
 function renderUltimos(R) {
   const rows = R.filter((r) => r.tipo !== 'Rechazado').sort((a, b) => (b.fecha + (b.hora || '')).localeCompare(a.fecha + (a.hora || ''))).slice(0, S.ultN);
@@ -403,10 +463,100 @@ function exportarPdf() {
     .exportarPdf(titulo, h);
 }
 
+// ---------- Ingresos y gastos ----------
+function renderBalance(R) {
+  const ing = R.filter(esIngreso), gas = R.filter(esGasto);
+  const ti = ing.reduce((s, x) => s + x.monto, 0), tg = gas.reduce((s, x) => s + x.monto, 0);
+  const k = [['Ingresos', fmt(ti), ing.length + ' movimientos'], ['Gastos', fmt(tg), gas.length + ' movimientos'], ['Balance', fmt(ti - tg), ti - tg >= 0 ? 'A favor en el período' : 'Gastaste más de lo que entró'], ['Ahorro', (ti ? Math.round((ti - tg) / ti * 100) : 0) + '%', 'del total de ingresos']];
+  $('kpisBal').replaceChildren(...k.map(([t, v, s]) => el('div', { className: 'card kpi' }, el('div', { className: 'mut', textContent: t }), el('div', { className: 'n', textContent: v }), el('div', { className: 'mut', textContent: s }))));
+  const porMes = (rows) => { const m = new Map(); rows.forEach((x) => { const kk = x.fecha.slice(0, 7); m.set(kk, (m.get(kk) || 0) + x.monto); }); return m; };
+  const mi = porMes(ing), mg = porMes(gas); const ks = [...new Set([...mi.keys(), ...mg.keys()])].sort();
+  chart('chBal', 'bar', ks.map(lab), [{ label: 'Ingresos', data: ks.map((x) => mi.get(x) || 0), backgroundColor: '#3f7d4e' }, { label: 'Gastos', data: ks.map((x) => mg.get(x) || 0), backgroundColor: '#c96442' }, { type: 'line', label: 'Balance', data: ks.map((x) => (mi.get(x) || 0) - (mg.get(x) || 0)), borderColor: '#1f1e1d', backgroundColor: '#1f1e1d' }]);
+  const g = new Map(); gas.forEach((x) => { const kk = grupoDe(cat(x)); g.set(kk, (g.get(kk) || 0) + x.monto); });
+  $('tbGrupos').replaceChildren(...[...g].sort((a, b) => b[1] - a[1]).map(([kk, v]) => el('tr', {}, el('td', { textContent: kk }), el('td', { className: 'n', textContent: fmt(v) }), el('td', { className: 'n', textContent: (tg ? Math.round(v / tg * 100) : 0) + '%' }))));
+  const gi = new Map(); ing.forEach((x) => { const c = cat(x); const kk = INGRESO_CATS.includes(c) ? c : 'Otros ingresos'; const o = gi.get(kk) || { t: 0, n: 0 }; o.t += x.monto; o.n++; gi.set(kk, o); });
+  $('tbIng').replaceChildren(...[...gi].sort((a, b) => b[1].t - a[1].t).map(([kk, o]) => el('tr', {}, el('td', { textContent: kk }), el('td', { className: 'n', textContent: fmt(o.t) }), el('td', { className: 'n', textContent: o.n }))));
+  renderManuales();
+}
+function opcionesCat() {
+  const ing = $('mTipo').value === 'Ingreso';
+  const fuera = ['Movimiento entre mis cuentas', 'Rechazado (no es gasto)'];
+  const lista = S.cats.filter((c) => ing === INGRESO_CATS.includes(c.categoria) && !fuera.includes(c.categoria)).map((c) => c.nombre).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+  const sel = $('mCat'); const prev = sel.value;
+  sel.replaceChildren(...lista.map((n) => el('option', { value: n, textContent: n })));
+  if (lista.includes(prev)) sel.value = prev;
+  $('mVeh').style.display = S.catMap.get(sel.value) === 'Combustible' ? '' : 'none';
+  $('mHastaL').style.display = $('mRec').checked ? '' : 'none';
+}
+function renderManuales() {
+  opcionesCat();
+  if (!$('mFecha').value) $('mFecha').value = new Date().toISOString().slice(0, 10);
+  const vs = (S.manuales || []).slice().sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+  $('tbMan').replaceChildren(...(vs.length ? vs.map((m) => {
+    const b = el('button', { className: 'btn', textContent: 'Eliminar' });
+    b.onclick = () => {
+      if (!confirm('¿Eliminar "' + (m.descripcion || m.modalidad) + '"' + (m.recurrente ? ' y todas sus repeticiones' : '') + '?')) return;
+      b.disabled = true;
+      google.script.run.withSuccessHandler((d) => { aplicar(d); aviso('Movimiento eliminado.', 'ok'); }).withFailureHandler((e) => { b.disabled = false; aviso('No se pudo eliminar: ' + e.message); }).borrarManual(m.id);
+    };
+    return el('tr', {}, el('td', { textContent: fd(m.fecha) }), el('td', { textContent: m.tipo }), el('td', { textContent: m.modalidad }), el('td', { className: 'c', textContent: m.descripcion }), el('td', { className: 'n', textContent: fmt(nn(m.monto)) }), el('td', { textContent: m.recurrente ? 'Cada mes' + (m.hasta ? ' hasta ' + fd(m.hasta) : '') : 'No' }), el('td', {}, b));
+  }) : [el('tr', {}, el('td', { colSpan: 7, className: 'mut', textContent: 'Aún no agregas movimientos a mano.' }))]));
+}
+function agregarManual() {
+  const o = { tipo: $('mTipo').value, fecha: $('mFecha').value, modalidad: $('mCat').value, categoria: S.catMap.get($('mCat').value) || $('mCat').value, descripcion: $('mDesc').value.trim(), monto: String(nn($('mMonto').value)), recurrente: $('mRec').checked ? 'mensual' : '', hasta: $('mRec').checked ? $('mHasta').value : '', vehiculo: $('mVeh').style.display === 'none' ? '' : $('mVeh').value };
+  if (!o.fecha || !nn(o.monto) || !o.modalidad) { $('mMsg').textContent = 'Indica la fecha, la categoría y el monto.'; return; }
+  const b = $('mGuardar'); b.disabled = true; $('mMsg').textContent = 'Guardando…';
+  google.script.run.withSuccessHandler((d) => { b.disabled = false; $('mDesc').value = ''; $('mMonto').value = ''; $('mRec').checked = false; $('mHasta').value = ''; $('mMsg').textContent = 'Agregado.'; aplicar(d); })
+    .withFailureHandler((e) => { b.disabled = false; $('mMsg').textContent = 'No se pudo guardar: ' + e.message; }).guardarManual(o);
+}
+
+// ---------- Combustible por vehículo ----------
+function renderComb(R) {
+  const cargas = R.filter((x) => cat(x) === 'Combustible');
+  const vs = S.vehiculos;
+  const fv = $('fVeh'); const pv = fv.value;
+  fv.replaceChildren(el('option', { value: '', textContent: 'Todos los vehículos' }), ...vs.concat(['Sin asignar']).map((v) => el('option', { value: v, textContent: v })));
+  fv.value = [...fv.options].some((o) => o.value === pv) ? pv : '';
+  const pm = $('mVeh').value; $('mVeh').replaceChildren(...vs.map((v) => el('option', { value: v, textContent: v }))); if (vs.includes(pm)) $('mVeh').value = pm;
+  const pl = $('loteVeh').value; $('loteVeh').replaceChildren(...vs.map((v) => el('option', { value: v, textContent: v }))); if (vs.includes(pl)) $('loteVeh').value = pl;
+  $('listaVeh').replaceChildren(...vs.map((v) => { const c = el('button', { className: 'chip', textContent: v + '  ×', title: 'Quitar de la lista' }); c.onclick = () => { if (confirm('¿Quitar "' + v + '" de la lista? Las cargas ya asignadas lo conservan.')) guardarVeh(vs.filter((x) => x !== v)); }; return c; }));
+  const por = new Map(); vs.forEach((v) => por.set(v, { t: 0, n: 0, otros: 0, no: 0 }));
+  cargas.forEach((x) => { const v = veh(x) || 'Sin asignar'; const o = por.get(v) || { t: 0, n: 0, otros: 0, no: 0 }; if (mio(x)) { o.t += x.monto; o.n++; } else { o.otros += x.monto; o.no++; } por.set(v, o); });
+  $('kpisVeh').replaceChildren(...[...por].filter(([v, o]) => o.n || o.no || vs.includes(v)).sort((a, b) => b[1].t - a[1].t).map(([v, o]) => el('div', { className: 'card kpi' }, el('div', { className: 'mut', textContent: v }), el('div', { className: 'n', textContent: fmt(o.t) }), el('div', { className: 'mut', textContent: o.n + ' cargas pagadas por ti' + (o.no ? ' · ' + o.no + ' de otros por puntos (' + fmt(o.otros) + ')' : '') }))));
+  const meses = [...new Set(cargas.map((x) => x.fecha.slice(0, 7)))].sort();
+  const pal = ['#c96442', '#5b7fa6', '#3f7d4e', '#b7791f', '#7a5ea6', '#2a9d8f', '#8a8a85'];
+  const nombres = [...por].filter(([, o]) => o.t).map(([v]) => v);
+  chart('chVeh', 'bar', meses.map(lab), nombres.map((v, i) => ({ label: v, stack: 's', backgroundColor: v === 'Sin asignar' ? '#bdbab2' : pal[i % pal.length], data: meses.map((mm) => cargas.filter((x) => (veh(x) || 'Sin asignar') === v && mio(x) && x.fecha.slice(0, 7) === mm).reduce((s, x) => s + x.monto, 0)) })));
+  const filtro = fv.value;
+  const todas = cargas.filter((x) => !filtro || (veh(x) || 'Sin asignar') === filtro).sort((a, b) => (b.fecha + (b.hora || '')).localeCompare(a.fecha + (a.hora || '')));
+  const sinV = cargas.filter((x) => !veh(x));
+  $('loteTxt').textContent = sinV.length ? 'Asignar las ' + sinV.length + ' cargas sin vehículo (con los filtros actuales) a' : '';
+  $('loteVeh').style.display = $('btnLote').style.display = sinV.length && vs.length ? '' : 'none';
+  $('tbComb').replaceChildren(...todas.slice(0, S.combN).map((r) => {
+    const va = veh(r); const sv = el('select'); sv.append(el('option', { value: '', textContent: 'Sin asignar' }));
+    (vs.includes(va) || !va ? vs : vs.concat([va])).forEach((v) => sv.append(el('option', { value: v, textContent: v }))); sv.value = va;
+    sv.onchange = () => guardar(r, { vehiculo: sv.value });
+    const sm = el('select'); [['si', 'Sí'], ['no', 'No (solo puntos)']].forEach(([v, l]) => sm.append(el('option', { value: v, textContent: l }))); sm.value = mio(r) ? 'si' : 'no';
+    sm.onchange = () => guardar(r, { mio: sm.value });
+    return el('tr', {}, el('td', { textContent: fd(r.fecha) }), el('td', { className: 'c', textContent: r.comercio }), el('td', { textContent: r.banco }), el('td', { className: 'n', textContent: fmt(r.monto) }), el('td', {}, sv), el('td', {}, sm));
+  }));
+  $('btnMasComb').style.display = todas.length > S.combN ? '' : 'none';
+}
+function guardarVeh(lista) {
+  google.script.run.withSuccessHandler((l) => { S.vehiculos = l; render(); }).withFailureHandler((e) => aviso('No se guardó la lista de vehículos: ' + e.message)).guardarVehiculos(lista);
+}
+function asignarLote() {
+  const v = $('loteVeh').value; const rows = filtrar(S.rows).filter((x) => cat(x) === 'Combustible' && !veh(x));
+  if (!v || !rows.length || !confirm('¿Asignar ' + rows.length + ' cargas a ' + v + '?')) return;
+  const b = $('btnLote'); b.disabled = true; b.textContent = 'Guardando…';
+  google.script.run.withSuccessHandler((ms) => { ms.forEach((m) => S.marcas.set(String(m.id), m)); b.disabled = false; b.textContent = 'Asignar'; render(); aviso(ms.length + ' cargas asignadas a ' + v + '.', 'ok'); })
+    .withFailureHandler((e) => { b.disabled = false; b.textContent = 'Asignar'; aviso('No se pudo asignar: ' + e.message); }).guardarMarcasLote(rows.map((r) => r.id), { vehiculo: v });
+}
+
 function render() {
   renderFiltros();
-  const R = filtrar(S.rows);
-  renderResumen(R); renderViajes(R); renderCats(R); renderCobrar();
+  const R = filtrar(S.rows), RG = R.filter(cuenta);
+  renderResumen(RG, R); renderViajes(RG); renderCats(RG); renderCobrar(); renderBalance(R); renderComb(R);
 }
 
 // ---------- Eventos ----------
@@ -420,7 +570,7 @@ let tq; $('fQ').oninput = (e) => { clearTimeout(tq); tq = setTimeout(() => { S.f
 $('fDesde').onchange = (e) => { S.f.desde = e.target.value; render(); };
 $('fHasta').onchange = (e) => { S.f.hasta = e.target.value; render(); };
 $('btnMiZona').onclick = () => { S.f.comunas = S.miZona.slice(); render(); };
-$('btnLimpiar').onclick = () => { Object.assign(S.f, { comunas: [], bancos: [], cats: [], viajes: [], personas: [], reembs: [], cobra: [], q: '', desde: '', hasta: '' }); $('fQ').value = ''; $('fDesde').value = ''; $('fHasta').value = ''; render(); };
+$('btnLimpiar').onclick = () => { Object.assign(S.f, { comunas: [], bancos: [], cats: [], viajes: [], personas: [], reembs: [], cobra: [], vehs: [], q: '', desde: '', hasta: '' }); $('fQ').value = ''; $('fDesde').value = ''; $('fHasta').value = ''; render(); };
 $('fVer').onchange = (e) => { S.ver = e.target.value; renderCobrar(); };
 $('btnPdf').onclick = exportarPdf;
 $('btnMas').onclick = () => { S.ultN += 50; renderUltimos(filtrar(S.rows)); };
@@ -431,6 +581,12 @@ $('btnAct').onclick = () => {
     .withFailureHandler((e) => { fin(); aviso('No se pudo actualizar: ' + e.message); }).actualizarAhora();
 };
 $('btnRecargar').onclick = cargar;
+$('mTipo').onchange = opcionesCat; $('mCat').onchange = opcionesCat; $('mRec').onchange = opcionesCat;
+$('mGuardar').onclick = agregarManual;
+$('fVeh').onchange = () => renderComb(filtrar(S.rows));
+$('btnMasComb').onclick = () => { S.combN += 100; renderComb(filtrar(S.rows)); };
+$('btnLote').onclick = asignarLote;
+$('btnVeh').onclick = () => { const v = $('nuevoVeh').value.trim(); if (!v) return; if (S.vehiculos.some((x) => x.toLowerCase() === v.toLowerCase())) { aviso('Ese vehículo ya está en la lista.'); return; } $('nuevoVeh').value = ''; guardarVeh(S.vehiculos.concat([v])); };
 function pedirClave(msg) {
   try { sessionStorage.removeItem('gastos_pw'); localStorage.removeItem('gastos_pw'); } catch (e) {}
   window.PW = ''; $('resumenTxt').textContent = '';
