@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root { --fg:#1f1e1d; --mut:#6b6a66; --bg:#faf9f5; --panel:#fff; --line:#e6e3da; --c0:#c96442; --c1:#5b7fa6; --ok:#3f7d4e; --warn:#b7791f; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--fg); font-size:14px; }
+  .wrap { max-width:1200px; margin:0 auto; padding:16px; display:flex; flex-direction:column; gap:14px; }
+  h1 { font-family:Georgia,serif; font-weight:400; font-size:26px; margin:0; }
+  h2 { font-size:16px; margin:0 0 8px; }
+  .mut { color:var(--mut); font-size:12px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; min-width:0; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+  .kpi .n { font-family:Georgia,serif; font-size:22px; margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:14px; }
+  input, select, button { font:inherit; font-size:13px; }
+  input, select { padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--fg); max-width:100%; }
+  input[type=search] { flex:1 1 220px; }
+  .btn { border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 10px; cursor:pointer; }
+  .btn.pri { background:var(--fg); color:#fff; border-color:var(--fg); }
+  .btn:disabled { opacity:.5; cursor:default; }
+  details.f { border:1px solid var(--line); border-radius:10px; background:#fff; padding:8px 12px; }
+  details.f summary { cursor:pointer; font-weight:600; font-size:13px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chip { border:1px solid var(--line); background:var(--bg); color:var(--mut); border-radius:999px; padding:3px 10px; cursor:pointer; font-size:12px; }
+  .chip.on { background:var(--fg); color:#fff; border-color:var(--fg); }
+  .tabs { display:flex; gap:4px; border-bottom:1px solid var(--line); overflow-x:auto; }
+  .tab { background:none; border:none; border-bottom:2px solid transparent; padding:8px 12px; cursor:pointer; color:var(--mut); white-space:nowrap; }
+  .tab.on { color:var(--fg); border-bottom-color:var(--fg); font-weight:600; }
+  .pane { display:none; flex-direction:column; gap:14px; }
+  .pane.on { display:flex; }
+  .tw { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; }
+  th { text-align:left; font-size:12px; color:var(--mut); font-weight:600; padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  td { padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  td.n, th.n { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  td.c { max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  details.it { border-bottom:1px solid var(--line); }
+  details.it > summary { display:flex; justify-content:space-between; gap:10px; cursor:pointer; padding:8px 0; }
+  .chart { position:relative; height:260px; }
+  .msg { padding:8px 12px; border-radius:8px; font-size:13px; }
+  .msg.err { background:#fbe9e7; color:#8a2c1b; }
+  .msg.ok { background:#e8f3ea; color:#245c34; }
+  tr.sel td { font-weight:600; }
+  .load { padding:40px; text-align:center; color:var(--mut); }
+</style>
+</head>
+<body>
+<div id="login" style="position:fixed;inset:0;background:rgba(20,20,19,.55);display:none;align-items:center;justify-content:center;z-index:50">
+  <form id="lform" style="background:#fff;padding:24px;border-radius:12px;width:min(340px,90vw);box-shadow:0 10px 30px rgba(0,0,0,.25)">
+    <h2 style="margin:0 0 6px;font-size:18px">🔒 Control de gastos</h2>
+    <p class="mut" style="margin:0 0 8px">Ingresa tu contraseña para ver tus movimientos.</p>
+    <input id="pw" type="password" placeholder="Contraseña" autocomplete="current-password" style="width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;margin:6px 0;font-size:15px;box-sizing:border-box">
+    <label class="mut" style="display:flex;gap:6px;align-items:center;margin:6px 0 10px"><input type="checkbox" id="pwRec"> Recordar en este dispositivo</label>
+    <button class="btn" style="width:100%">Entrar</button>
+    <div id="lerr" style="color:#c0392b;font-size:13px;margin-top:8px"></div>
+  </form>
+</div>
+
+<div class="wrap" id="app">
+  <div class="row" style="justify-content:space-between;align-items:flex-end">
+    <div>
+      <h1>Gastos personales</h1>
+      <div class="mut" id="resumenTxt">Cargando…</div>
+    </div>
+    <div class="row">
+      <label class="mut">Año <select id="fAnio"><option value="todos">Todos</option><option>2023</option><option>2024</option><option>2025</option><option selected>2026</option></select></label>
+      <button class="btn" id="btnRecargar">Recargar</button>
+    </div>
+  </div>
+  <div id="aviso"></div>
+
+  <div class="row">
+    <button class="btn" id="btnMiZona">Mi zona</button>
+    <button class="btn" id="btnLimpiar">Quitar filtros</button>
+    <input type="search" id="fQ" placeholder="Buscar concepto (ej: peaje, copec, torta)">
+    <label class="mut">Desde <input type="date" id="fDesde"></label>
+    <label class="mut">Hasta <input type="date" id="fHasta"></label>
+  </div>
+  <div class="mut" id="activos"></div>
+  <div id="grupos"></div>
+
+  <nav class="tabs" id="tabs">
+    <button class="tab on" data-t="resumen">Resumen</button>
+    <button class="tab" data-t="viajes">Por viaje</button>
+    <button class="tab" data-t="cats">Por categoría</button>
+    <button class="tab" data-t="cobrar">Por cobrar</button>
+  </nav>
+
+  <section class="pane on" id="p-resumen">
+    <div class="kpis" id="kpis"></div>
+    <div class="grid2">
+      <div class="card"><h2>Combustible y peajes por mes</h2><div class="chart"><canvas id="chComb"></canvas></div></div>
+      <div class="card"><h2>Compras por mes</h2><div class="chart"><canvas id="chMes"></canvas></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>Compras por categoría</h2><div class="chart" id="chCatBox"><canvas id="chCat"></canvas></div></div>
+      <div class="card"><h2>Dónde más compras</h2><div class="tw"><table><thead><tr><th>Comercio</th><th class="n">Veces</th><th class="n">Total</th></tr></thead><tbody id="tbTop"></tbody></table></div></div>
+    </div>
+    <div class="card">
+      <h2>Últimos movimientos</h2>
+      <p class="mut">En cada movimiento (banco o Notion) eliges categoría (Modalidad de Notion) y estado de pago, y aprietas Guardar.</p>
+      <div class="tw"><table><thead><tr><th>Fecha</th><th>Comercio</th><th>Categoría</th><th>Viaje</th><th>Zona</th><th>Banco</th><th class="n">Monto</th><th>Clasificar</th></tr></thead><tbody id="tbUlt"></tbody></table></div>
+      <div class="row" style="margin-top:8px"><button class="btn" id="btnMas">Ver más</button><button class="btn" id="btnAct">Actualizar ahora</button><span class="mut" id="actInfo"></span></div>
+    </div>
+  </section>
+
+  <section class="pane" id="p-viajes"><div class="card"><h2>Gastos por viaje o actividad</h2><div id="listaViajes"></div></div></section>
+  <section class="pane" id="p-cats"><div class="card"><h2>Gastos por categoría</h2><div id="listaCats"></div></div></section>
+
+  <section class="pane" id="p-cobrar">
+    <div class="kpis" id="kpisCobro"></div>
+    <div class="card">
+      <h2>A quién cobrar</h2>
+      <p class="mut">Toca una fila para ver solo sus gastos; tócala de nuevo para ver todos.</p>
+      <div class="tw"><table><thead><tr><th>Cobrar a</th><th class="n">Gastos</th><th class="n">Pendiente</th></tr></thead><tbody id="tbCobro"></tbody></table></div>
+    </div>
+    <div class="card">
+      <h2>Gastos por viaje</h2>
+      <div class="row" style="margin-bottom:8px">
+        <label class="mut">Mostrar <select id="fVer"><option value="Pendiente">Pendientes</option><option value="Devuelto">Ya devueltos</option><option value="No corresponde">No corresponde</option><option value="todos">Todos</option></select></label>
+        <button class="btn pri" id="btnPdf">Exportar PDF</button>
+        <span id="pdfMsg" class="mut"></span>
+      </div>
+      <div id="listaCobrar"></div>
+    </div>
+  </section>
+
+  <p class="mut">Datos: avisos de BancoEstado, Banco de Chile, Santander y App Copec en Gmail (se actualizan cada hora) y tus gastos de Notion. <span id="infoNotion"></span></p>
+</div>
+
+<script>
+/* Puente: reemplaza google.script.run llamando al script de Google por internet, con contraseña */
+(function(){
+  var EXEC = "https://script.google.com/macros/s/AKfycbwKrPhf-kNTBufZ-h6u8Y6NsfBBW3Wa9fJNDulF5t1DEUohwkYm8haqb8MF3Orzqbj5hg/exec";
+  window.PW = '';
+  try { PW = sessionStorage.getItem('gastos_pw') || localStorage.getItem('gastos_pw') || ''; } catch (e) {}
+  function call(fn, args, ok, fail){
+    fetch(EXEC, { method: 'POST', credentials: 'omit', redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ fn: fn, args: args, pw: window.PW }) })
+    .then(function(r){ if (!r.ok) throw new Error('Servidor respondió ' + r.status); return r.json(); })
+    .then(function(d){ if (d.ok) { ok && ok(d.result); } else { fail && fail(new Error(d.error)); } })
+    .catch(function(e){ fail && fail(new Error('Sin conexión con el servidor (' + e.message + ')')); });
+  }
+  function mk(ok, fail){
+    var base = { withSuccessHandler: function(h){ return mk(h, fail); }, withFailureHandler: function(h){ return mk(ok, h); } };
+    return new Proxy(base, { get: function(t, k){ return k in t ? t[k] : function(){ call(k, Array.prototype.slice.call(arguments), ok, fail); }; } });
+  }
+  window.google = { script: { run: mk(null, null) } };
+})();
+</script>
+<script>
+const S = { rows: [], marcas: new Map(), cats: [], catMap: new Map(), miZona: [], f: { anio: '2026', comunas: [], bancos: [], cats: [], viajes: [], personas: [], reembs: [], cobra: [], q: '', desde: '', hasta: '' }, ver: 'Pendiente', ultN: 25, abiertos: new Set(), charts: {} };
+const COBROS = ['SAGREMAQ', 'BULLMAK', 'Familia (papá)', 'Casa Viña del Mar', 'ALEXIA', 'Claudio (propio)', 'Otro', 'Por asignar'];
+const ESTADOS = [['Pendiente', 'Pendiente (me deben)'], ['Devuelto', 'Ya devuelto'], ['No corresponde', 'No corresponde (gasto mío)']];
+const NOGASTO = ['Ingresos (transferencias)', 'Movimiento entre mis cuentas', 'Rechazado (no es gasto)'];
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-CL');
+const fd = (s) => { const p = String(s || '').slice(0, 10).split('-'); return p.length === 3 ? p[2] + '-' + p[1] + '-' + p[0] : s; };
+const el = (tag, props, ...kids) => { const e = document.createElement(tag); Object.assign(e, props || {}); kids.forEach((k) => e.append(k)); return e; };
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const isCompra = (r) => r.tipo === 'Compra' || r.tipo === 'Compra internacional';
+
+// Valores efectivos: lo que marcaste manda sobre el dato original
+const mk = (r) => S.marcas.get(String(r.id)) || null;
+const est = (r) => { const m = mk(r); return (m && m.estado) || r.reembolso || ''; };
+const cob = (r) => { const m = mk(r); return (m && m.cobrar_a) || r.cobrar_a || ''; };
+const via = (r) => { const m = mk(r); if (m && m.viaje === '-') return ''; return (m && m.viaje) || r.viaje || ''; };
+const cat = (r) => { const m = mk(r); return (m && m.categoria) || r.categoria || 'Otros'; };
+const modDe = (r) => { const m = mk(r); if (m && m.modalidad) return m.modalidad; const c = m && m.categoria; return c ? ((S.cats.find((x) => x.categoria === c) || {}).nombre || '') : ''; };
+
+function filtrar(rows, extra) {
+  const f = Object.assign({}, S.f, extra || {});
+  const q = f.q.trim().toLowerCase();
+  return rows.filter((x) => (f.anio === 'todos' || String(x.fecha).slice(0, 4) === f.anio)
+    && (!f.comunas.length || f.comunas.includes(x.comuna))
+    && (!f.bancos.length || f.bancos.includes(x.banco))
+    && (!f.cats.length || f.cats.includes(cat(x)))
+    && (!f.viajes.length || f.viajes.includes(via(x)))
+    && (!f.personas.length || String(x.persona || '').split(', ').some((p) => f.personas.includes(p)))
+    && (!f.reembs.length || f.reembs.includes(est(x)))
+    && (!f.cobra.length || f.cobra.includes(cob(x) || 'Por asignar'))
+    && (!f.desde || x.fecha >= f.desde) && (!f.hasta || x.fecha <= f.hasta)
+    && (!q || (x.comercio + ' ' + via(x) + ' ' + cat(x)).toLowerCase().includes(q)));
+}
+
+function aviso(txt, tipo) { const a = $('aviso'); a.replaceChildren(); if (txt) a.append(el('div', { className: 'msg ' + (tipo || 'err'), textContent: txt })); }
+
+function cargar() {
+  $('resumenTxt').textContent = 'Cargando…';
+  google.script.run.withSuccessHandler(aplicar).withFailureHandler((e) => { if (/Contraseña|APP_PASSWORD|intentos/.test(e.message)) return pedirClave(e.message); aviso('No se pudieron cargar los datos: ' + e.message); }).getPanel();
+}
+function infoAct(d) {
+  const ult = S.rows.reduce((m, x) => (x.banco !== 'Notion' && x.fecha > m ? x.fecha : m), '');
+  $('actInfo').textContent = 'Correos revisados: ' + (d.gmailSync || '—') + ' · Último movimiento del banco: ' + (ult ? fd(ult) : '—') + ' · Página cargada: ' + d.actualizado;
+}
+function aplicar(d) {
+  {
+    S.rows = d.rows; S.miZona = d.miZona;
+    S.marcas = new Map(d.marcas.map((m) => [String(m.id), m]));
+    S.cats = d.categorias.filter((c) => c.nombre).sort((a, b) => (Number(a.orden) || 0) - (Number(b.orden) || 0));
+    S.catMap = new Map(S.cats.map((c) => [c.nombre, c.categoria || c.nombre]));
+    $('infoNotion').textContent = d.notion ? ('Notion conectado' + (d.notionSync ? ', última sincronización ' + d.notionSync : '') + '.') : 'Notion aún no está conectado al script (falta el token).';
+    aviso('');
+    render();
+    $('resumenTxt').dataset.act = d.actualizado;
+    infoAct(d);
+  }
+}
+
+function guardar(r, cambios, btn) {
+  if (btn) btn.disabled = true;
+  google.script.run.withSuccessHandler((m) => { S.marcas.set(String(m.id), m); render(); })
+    .withFailureHandler((e) => { if (btn) btn.disabled = false; aviso('No se guardó el cambio: ' + e.message); })
+    .guardarMarca(r.id, cambios);
+}
+
+// ---------- Filtros ----------
+const GRUPOS = [['Zona', 'comunas', (r) => [r.comuna]], ['Banco o fuente', 'bancos', (r) => [r.banco]], ['Categoría', 'cats', (r) => [cat(r)]], ['Viaje o actividad', 'viajes', (r) => [via(r)]], ['Persona', 'personas', (r) => String(r.persona || '').split(', ')], ['Devolución', 'reembs', (r) => [est(r)]], ['Cobrar a', 'cobra', (r) => (est(r) ? [cob(r) || 'Por asignar'] : [])]];
+function renderFiltros() {
+  const cont = $('grupos'); const abiertos = new Set([...cont.querySelectorAll('details[open]')].map((d) => d.dataset.k));
+  cont.replaceChildren();
+  GRUPOS.forEach(([titulo, k, fn]) => {
+    const cnt = new Map();
+    S.rows.forEach((r) => fn(r).filter(Boolean).forEach((v) => cnt.set(v, (cnt.get(v) || 0) + 1)));
+    const d = el('details', { className: 'f' }); d.dataset.k = k; if (abiertos.has(k)) d.open = true;
+    d.append(el('summary', { textContent: titulo + (S.f[k].length ? ' (' + S.f[k].length + ')' : '') }));
+    const ch = el('div', { className: 'chips' });
+    [...cnt].sort((a, b) => b[1] - a[1]).forEach(([v, n]) => {
+      const b = el('button', { className: 'chip' + (S.f[k].includes(v) ? ' on' : ''), textContent: v + ' (' + n + ')' });
+      b.onclick = () => { S.f[k] = S.f[k].includes(v) ? S.f[k].filter((x) => x !== v) : S.f[k].concat([v]); render(); };
+      ch.append(b);
+    });
+    d.append(ch); cont.append(d);
+  });
+  const p = [];
+  GRUPOS.forEach(([t, k]) => { if (S.f[k].length) p.push(t + ': ' + S.f[k].join(', ')); });
+  if (S.f.q) p.push('Concepto: "' + S.f.q + '"');
+  if (S.f.desde || S.f.hasta) p.push('Fechas: ' + (S.f.desde || '…') + ' a ' + (S.f.hasta || '…'));
+  $('activos').textContent = p.length ? 'Filtrando por ' + p.join(' · ') : 'Sin filtros.';
+}
+
+// ---------- Resumen ----------
+function sum(rows, f) { return rows.filter(f).reduce((s, x) => s + x.monto, 0); }
+function renderResumen(R) {
+  const compras = sum(R, isCompra), comb = sum(R, (x) => cat(x) === 'Combustible'), peaj = sum(R, (x) => cat(x) === 'Peajes y TAG');
+  $('resumenTxt').textContent = (S.f.anio === 'todos' ? 'Todo el período' : S.f.anio) + ': compras por ' + fmt(compras) + ', combustible ' + fmt(comb) + ' y peajes ' + fmt(peaj) + '. Actualizado ' + ($('resumenTxt').dataset.act || '') + '.';
+  const k = [['Compras', compras, R.filter(isCompra).length + ' compras'], ['Combustible', comb, R.filter((x) => cat(x) === 'Combustible').length + ' cargas'], ['Peajes y TAG', peaj, 'Pagados con tarjeta o registrados'], ['Transferencias a terceros', sum(R, (x) => cat(x) === 'Transferencias a terceros'), 'Sin movimientos entre tus cuentas'], ['Pagos de cuentas y tarjetas', sum(R, (x) => cat(x) === 'Pagos de cuentas'), 'Créditos, tarjetas y servicios']];
+  $('kpis').replaceChildren(...k.map(([t, v, s]) => el('div', { className: 'card kpi' }, el('div', { className: 'mut', textContent: t }), el('div', { className: 'n', textContent: fmt(v) }), el('div', { className: 'mut', textContent: s }))));
+  const meses = (f) => { const m = new Map(); R.filter(f).forEach((x) => { const k2 = x.fecha.slice(0, 7); m.set(k2, (m.get(k2) || 0) + x.monto); }); return m; };
+  const mC = meses((x) => cat(x) === 'Combustible'), mP = meses((x) => cat(x) === 'Peajes y TAG'), mT = meses(isCompra);
+  const lab = (k2) => { const [y, m] = k2.split('-'); return ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][Number(m) - 1] + ' ' + y.slice(2); };
+  const ks = [...new Set([...mC.keys(), ...mP.keys()])].sort();
+  chart('chComb', 'bar', ks.map(lab), [{ label: 'Combustible', data: ks.map((k2) => mC.get(k2) || 0), backgroundColor: '#c96442' }, { label: 'Peajes', data: ks.map((k2) => mP.get(k2) || 0), backgroundColor: '#5b7fa6' }]);
+  const kt = [...mT.keys()].sort();
+  chart('chMes', 'bar', kt.map(lab), [{ label: 'Compras', data: kt.map((k2) => mT.get(k2)), backgroundColor: '#c96442' }]);
+  const pc = new Map(); R.filter(isCompra).forEach((x) => pc.set(cat(x), (pc.get(cat(x)) || 0) + x.monto));
+  const cs = [...pc].sort((a, b) => b[1] - a[1]);
+  $('chCatBox').style.height = Math.max(220, cs.length * 26 + 40) + 'px';
+  chart('chCat', 'bar', cs.map((c) => c[0]), [{ label: 'Compras', data: cs.map((c) => c[1]), backgroundColor: '#c96442' }], true);
+  const top = new Map(); R.filter(isCompra).forEach((x) => { const o = top.get(x.comercio) || { v: 0, m: 0 }; o.v++; o.m += x.monto; top.set(x.comercio, o); });
+  $('tbTop').replaceChildren(...[...top].sort((a, b) => b[1].m - a[1].m).slice(0, 10).map(([c, o]) => el('tr', {}, el('td', { className: 'c', textContent: c }), el('td', { className: 'n', textContent: o.v }), el('td', { className: 'n', textContent: fmt(o.m) }))));
+  renderUltimos(R);
+}
+function chart(id, type, labels, datasets, horizontal) {
+  if (!window.Chart) return;
+  if (S.charts[id]) S.charts[id].destroy();
+  S.charts[id] = new Chart($(id), { type, data: { labels, datasets }, options: { indexAxis: horizontal ? 'y' : 'x', maintainAspectRatio: false, plugins: { legend: { display: datasets.length > 1 }, tooltip: { callbacks: { label: (c) => c.dataset.label + ': ' + fmt(c.raw) } } }, scales: { [horizontal ? 'x' : 'y']: { ticks: { callback: (v) => v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? '$' + Math.round(v / 1e3) + 'k' : '$' + v } } } } });
+}
+function renderUltimos(R) {
+  const rows = R.filter((r) => r.tipo !== 'Rechazado').sort((a, b) => (b.fecha + (b.hora || '')).localeCompare(a.fecha + (a.hora || ''))).slice(0, S.ultN);
+  const catsSel = S.cats.map((c) => c.nombre).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+  $('tbUlt').replaceChildren(...rows.map((r) => {
+    const tr = el('tr', {}, el('td', { textContent: fd(r.fecha) }), el('td', { className: 'c', textContent: r.comercio }), el('td', { textContent: cat(r) }), el('td', { textContent: via(r) || '—' }), el('td', { textContent: r.comuna }), el('td', { textContent: r.banco }), el('td', { className: 'n', textContent: fmt(r.monto) }));
+    const td = el('td');
+    {
+      const m = mk(r); const esN = r.banco === 'Notion';
+      const catAct = modDe(r) || (esN ? ((S.cats.find((x) => x.categoria === r.categoria) || {}).nombre || '') : '');
+      const estAct = (m && m.estado) || (esN ? (r.reembolso || '') : '');
+      const sc = el('select'); sc.append(el('option', { value: '', textContent: 'Categoría…' })); catsSel.forEach((c) => sc.append(el('option', { value: c, textContent: c }))); sc.value = catAct;
+      const se = el('select'); se.append(el('option', { value: '', textContent: 'Estado de pago…' })); ESTADOS.forEach(([v, l]) => se.append(el('option', { value: v, textContent: l }))); se.value = estAct;
+      const b = el('button', { className: 'btn', textContent: catAct && estAct ? 'Guardado ✓' : 'Guardar', disabled: true });
+      const listo = () => { const ch = sc.value !== catAct || se.value !== estAct; b.disabled = !(sc.value && se.value && ch); b.textContent = ch ? 'Guardar' : (catAct && estAct ? 'Guardado ✓' : 'Guardar'); };
+      sc.onchange = listo; se.onchange = listo;
+      b.onclick = () => guardar(r, Object.assign({ modalidad: sc.value, categoria: S.catMap.get(sc.value) || sc.value, estado: se.value }, m ? {} : { cobrar_a: esN ? (r.cobrar_a || 'Por asignar') : 'Por asignar' }), b);
+      td.append(el('div', { className: 'row' }, sc, se, b));
+    }
+    tr.append(td); return tr;
+  }));
+}
+
+// ---------- Por viaje / por categoría ----------
+function tablaDetalle(rows, col3) {
+  const t = el('table'); t.append(el('thead', {}, el('tr', {}, el('th', { textContent: 'Fecha' }), el('th', { textContent: 'Gasto' }), el('th', { textContent: col3 === 'viaje' ? 'Viaje' : 'Categoría' }), el('th', { className: 'n', textContent: 'Monto' }))));
+  const tb = el('tbody'); rows.forEach((r) => tb.append(el('tr', {}, el('td', { textContent: fd(r.fecha) }), el('td', { className: 'c', textContent: r.comercio }), el('td', { textContent: col3 === 'viaje' ? (via(r) || '—') : cat(r) }), el('td', { className: 'n', textContent: fmt(r.monto) }))));
+  t.append(tb); return el('div', { className: 'tw' }, t);
+}
+function grupo(cont, titulo, total, sub, nodo, key) {
+  const d = el('details', { className: 'it' }); d.open = S.abiertos.has(key); d.ontoggle = () => { if (d.open) S.abiertos.add(key); else S.abiertos.delete(key); };
+  d.append(el('summary', {}, el('span', { textContent: titulo }), el('b', { textContent: fmt(total) })));
+  if (sub) d.append(el('div', { className: 'mut', textContent: sub }));
+  d.append(nodo); cont.append(d);
+}
+function renderViajes(R) {
+  const c = $('listaViajes'); c.replaceChildren();
+  const m = new Map(); R.forEach((x) => { const v = via(x); if (!v) return; (m.get(v) || m.set(v, []).get(v)).push(x); });
+  if (!m.size) { c.append(el('p', { className: 'mut', textContent: 'Sin viajes con estos filtros.' })); return; }
+  const ult = (rs) => rs.reduce((mx, x) => (x.fecha > mx ? x.fecha : mx), '');
+  [...m].sort((a, b) => ult(b[1]).localeCompare(ult(a[1]))).forEach(([v, rows]) => {
+    const t = (f) => rows.filter(f).reduce((s, x) => s + x.monto, 0);
+    const sub = [['Combustible', t((x) => cat(x) === 'Combustible')], ['Peajes', t((x) => cat(x) === 'Peajes y TAG')], ['Comida', t((x) => cat(x) === 'Comida y restaurantes')]].filter((p) => p[1]).map((p) => p[0] + ' ' + fmt(p[1])).join(' · ') + ' · ' + rows.length + ' gastos';
+    grupo(c, v, t(() => true), sub, tablaDetalle(rows.sort((a, b) => a.fecha.localeCompare(b.fecha)), 'cat'), 'v:' + v);
+  });
+}
+function renderCats(R) {
+  const c = $('listaCats'); c.replaceChildren();
+  const m = new Map(); R.filter((x) => !NOGASTO.includes(cat(x))).forEach((x) => (m.get(cat(x)) || m.set(cat(x), []).get(cat(x))).push(x));
+  [...m].map(([k, rows]) => [k, rows, rows.reduce((s, x) => s + x.monto, 0)]).sort((a, b) => b[2] - a[2]).forEach(([k, rows, tot]) => {
+    grupo(c, k + ' (' + rows.length + ')', tot, '', tablaDetalle(rows.sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 200), 'viaje'), 'c:' + k);
+  });
+}
+
+// ---------- Por cobrar ----------
+function renderCobrar() {
+  const base = filtrar(S.rows, { cobra: [] });
+  const s = (e) => base.filter((x) => est(x) === e);
+  const k = [['Pendiente', s('Pendiente')], ['Ya devuelto', s('Devuelto')], ['No corresponde', s('No corresponde')]];
+  $('kpisCobro').replaceChildren(...k.map(([t, rows]) => el('div', { className: 'card kpi' }, el('div', { className: 'mut', textContent: t }), el('div', { className: 'n', textContent: fmt(rows.reduce((a, x) => a + x.monto, 0)) }), el('div', { className: 'mut', textContent: rows.length + ' gastos' }))));
+  const pc = new Map(); s('Pendiente').forEach((x) => { const kk = cob(x) || 'Por asignar'; const o = pc.get(kk) || { n: 0, t: 0 }; o.n++; o.t += x.monto; pc.set(kk, o); });
+  $('tbCobro').replaceChildren(...[...pc].sort((a, b) => b[1].t - a[1].t).map(([kk, o]) => {
+    const on = S.f.cobra.length === 1 && S.f.cobra[0] === kk;
+    const tr = el('tr', { className: on ? 'sel' : '' }, el('td', { textContent: (on ? '▸ ' : '') + kk }), el('td', { className: 'n', textContent: o.n }), el('td', { className: 'n', textContent: fmt(o.t) }));
+    tr.style.cursor = 'pointer'; tr.onclick = () => { S.f.cobra = on ? [] : [kk]; render(); }; return tr;
+  }));
+  const rows = filasCobro();
+  const c = $('listaCobrar'); c.replaceChildren();
+  if (!rows.length) { c.append(el('p', { className: 'mut', textContent: 'No hay gastos con estos filtros.' })); return; }
+  const viajes = [...new Set(S.rows.map((x) => x.viaje).filter(Boolean).concat([...S.marcas.values()].map((m) => m.viaje).filter((v) => v && v !== '-')))].sort((a, b) => a.localeCompare(b, 'es'));
+  const g = new Map(); rows.forEach((x) => { const v = via(x) || 'Sin viaje'; (g.get(v) || g.set(v, []).get(v)).push(x); });
+  [...g].sort((a, b) => b[1].reduce((m, x) => x.fecha > m ? x.fecha : m, '').localeCompare(a[1].reduce((m, x) => x.fecha > m ? x.fecha : m, ''))).forEach(([v, rs]) => {
+    const t = el('table'); t.append(el('thead', {}, el('tr', {}, ...['Fecha', 'Gasto', 'Monto', 'Viaje', 'Cobrar a', 'Estado'].map((h, i) => el('th', { className: i === 2 ? 'n' : '', textContent: h })))));
+    const tb = el('tbody');
+    rs.sort((a, b) => a.fecha.localeCompare(b.fecha)).forEach((r) => {
+      const sv = el('select'); sv.append(el('option', { value: '', textContent: 'Sin viaje' })); viajes.forEach((x) => sv.append(el('option', { value: x, textContent: x }))); sv.value = via(r); sv.onchange = () => guardar(r, { viaje: sv.value || '-' });
+      const act = cob(r) || 'Por asignar'; const sc = el('select'); (COBROS.includes(act) ? COBROS : COBROS.concat([act])).forEach((x) => sc.append(el('option', { value: x, textContent: x }))); sc.value = act; sc.onchange = () => guardar(r, { cobrar_a: sc.value });
+      const se = el('select'); ESTADOS.forEach(([x, l]) => se.append(el('option', { value: x, textContent: l }))); se.value = est(r); se.onchange = () => guardar(r, { estado: se.value });
+      tb.append(el('tr', {}, el('td', { textContent: fd(r.fecha) }), el('td', { className: 'c', textContent: r.comercio }), el('td', { className: 'n', textContent: fmt(r.monto) }), el('td', {}, sv), el('td', {}, sc), el('td', {}, se)));
+    });
+    t.append(tb);
+    grupo(c, v + ' (' + rs.length + ')', rs.reduce((a, x) => a + x.monto, 0), '', el('div', { className: 'tw' }, t), 'p:' + v);
+  });
+}
+function filasCobro() { return filtrar(S.rows).filter((x) => { const e = est(x); return e && (S.ver === 'todos' || e === S.ver); }); }
+
+function exportarPdf() {
+  const rows = filasCobro();
+  if (!rows.length) { $('pdfMsg').textContent = 'No hay gastos para exportar con estos filtros.'; return; }
+  const quien = S.f.cobra.length ? S.f.cobra.join(', ') : '';
+  const verTxt = { Pendiente: 'Pendientes de pago', Devuelto: 'Ya devueltos', 'No corresponde': 'No corresponde devolución', todos: 'Todos los estados' }[S.ver];
+  const hoy = new Date().toLocaleDateString('es-CL');
+  const varios = new Set(rows.map((r) => cob(r) || 'Por asignar')).size > 1;
+  const g = new Map(); rows.forEach((x) => { const v = via(x) || 'Sin viaje'; (g.get(v) || g.set(v, []).get(v)).push(x); });
+  let h = '<html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:11px;color:#222;margin:30px}h1{font-size:18px;margin:0 0 4px}.m{color:#666;margin:0 0 14px}h2{font-size:13px;margin:16px 0 4px;display:flex;justify-content:space-between;border-bottom:1px solid #999;padding-bottom:3px}table{width:100%;border-collapse:collapse}td{padding:3px 4px;border-bottom:1px solid #eee}td.n{text-align:right;white-space:nowrap}.t{font-size:14px;font-weight:bold;margin-top:18px;border-top:2px solid #222;padding-top:6px;display:flex;justify-content:space-between}</style></head><body>';
+  h += '<h1>Gastos por cobrar' + (quien ? ' — ' + esc(quien) : '') + '</h1><p class="m">Claudio Codjambassis · generado el ' + esc(hoy) + ' · ' + esc(verTxt) + (S.f.desde || S.f.hasta ? ' · ' + esc(S.f.desde || 'inicio') + ' a ' + esc(S.f.hasta || 'hoy') : '') + '</p>';
+  [...g].sort((a, b) => a[1].reduce((m, x) => x.fecha < m ? x.fecha : m, '9').localeCompare(b[1].reduce((m, x) => x.fecha < m ? x.fecha : m, '9'))).forEach(([v, rs]) => {
+    h += '<h2><span>' + esc(v) + ' (' + rs.length + ')</span><span>' + fmt(rs.reduce((a, x) => a + x.monto, 0)) + '</span></h2><table>';
+    rs.sort((a, b) => a.fecha.localeCompare(b.fecha)).forEach((r) => { h += '<tr><td style="width:80px">' + esc(fd(r.fecha)) + '</td><td>' + esc(r.comercio) + (varios ? ' [' + esc(cob(r) || 'Por asignar') + ']' : '') + '</td><td class="n">' + fmt(r.monto) + '</td></tr>'; });
+    h += '</table>';
+  });
+  h += '<div class="t"><span>Total</span><span>' + fmt(rows.reduce((a, x) => a + x.monto, 0)) + '</span></div></body></html>';
+  const titulo = 'Por cobrar' + (quien ? ' ' + quien : '') + ' ' + new Date().toISOString().slice(0, 10);
+  $('pdfMsg').textContent = 'Generando PDF…'; $('btnPdf').disabled = true;
+  google.script.run.withSuccessHandler((url) => { $('btnPdf').disabled = false; const a = el('a', { href: url, target: '_blank', textContent: 'Abrir PDF' }); $('pdfMsg').replaceChildren('Listo (guardado en tu Drive, carpeta "Reportes de gastos"): ', a); })
+    .withFailureHandler((e) => { $('btnPdf').disabled = false; $('pdfMsg').textContent = 'No se pudo generar el PDF: ' + e.message; })
+    .exportarPdf(titulo, h);
+}
+
+function render() {
+  renderFiltros();
+  const R = filtrar(S.rows);
+  renderResumen(R); renderViajes(R); renderCats(R); renderCobrar();
+}
+
+// ---------- Eventos ----------
+document.querySelectorAll('.tab').forEach((t) => t.onclick = () => {
+  document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x === t));
+  document.querySelectorAll('.pane').forEach((p) => p.classList.toggle('on', p.id === 'p-' + t.dataset.t));
+  Object.values(S.charts).forEach((c) => c.resize());
+});
+$('fAnio').onchange = (e) => { S.f.anio = e.target.value; render(); };
+let tq; $('fQ').oninput = (e) => { clearTimeout(tq); tq = setTimeout(() => { S.f.q = e.target.value; render(); }, 350); };
+$('fDesde').onchange = (e) => { S.f.desde = e.target.value; render(); };
+$('fHasta').onchange = (e) => { S.f.hasta = e.target.value; render(); };
+$('btnMiZona').onclick = () => { S.f.comunas = S.miZona.slice(); render(); };
+$('btnLimpiar').onclick = () => { Object.assign(S.f, { comunas: [], bancos: [], cats: [], viajes: [], personas: [], reembs: [], cobra: [], q: '', desde: '', hasta: '' }); $('fQ').value = ''; $('fDesde').value = ''; $('fHasta').value = ''; render(); };
+$('fVer').onchange = (e) => { S.ver = e.target.value; renderCobrar(); };
+$('btnPdf').onclick = exportarPdf;
+$('btnMas').onclick = () => { S.ultN += 50; renderUltimos(filtrar(S.rows)); };
+$('btnAct').onclick = () => {
+  const b = $('btnAct'); b.disabled = true; b.textContent = 'Revisando correos…';
+  const fin = () => { b.disabled = false; b.textContent = 'Actualizar ahora'; };
+  google.script.run.withSuccessHandler((d) => { aplicar(d); fin(); aviso('Actualizado: se revisaron los correos nuevos.', 'ok'); })
+    .withFailureHandler((e) => { fin(); aviso('No se pudo actualizar: ' + e.message); }).actualizarAhora();
+};
+$('btnRecargar').onclick = cargar;
+function pedirClave(msg) {
+  try { sessionStorage.removeItem('gastos_pw'); localStorage.removeItem('gastos_pw'); } catch (e) {}
+  window.PW = ''; $('resumenTxt').textContent = '';
+  $('login').style.display = 'flex'; $('lerr').textContent = msg && !/APP_PASSWORD/.test(msg) ? msg : (msg || ''); $('pw').value = ''; $('pw').focus();
+}
+$('lform').onsubmit = (ev) => {
+  ev.preventDefault(); window.PW = $('pw').value; if (!window.PW) return;
+  try { sessionStorage.setItem('gastos_pw', window.PW); if ($('pwRec').checked) localStorage.setItem('gastos_pw', window.PW); } catch (e) {}
+  $('login').style.display = 'none'; cargar();
+};
+if (window.PW) cargar(); else pedirClave('');
+</script>
+</body>
+</html>
