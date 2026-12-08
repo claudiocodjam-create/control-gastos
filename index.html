@@ -120,10 +120,10 @@
       <div class="card"><h2>Ingresos por tipo</h2><div class="tw"><table><thead><tr><th>Tipo</th><th class="n">Total</th><th class="n">Movimientos</th></tr></thead><tbody id="tbIng"></tbody></table></div><p class="mut">Para corregir un ingreso (por ejemplo, marcar una transferencia como sueldo o reembolso), cambia su categoría en Últimos movimientos.</p></div>
     </div>
     <div class="card">
-      <h2>Agregar gasto o ingreso</h2>
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Agregar gasto, ingreso o sueldo</h2><button class="btn pri" id="btnSueldo">+ Registrar sueldo</button></div>
       <p class="mut">Para lo que no llega por correo: seguros, arriendo o dividendo, gastos comunes, colegio, isapre, sueldo, etc. Si se repite cada mes, márcalo y se agrega solo todos los meses.</p>
       <div class="row">
-        <select id="mTipo"><option>Gasto</option><option>Ingreso</option></select>
+        <select id="mTipo"><option>Gasto</option><option>Ingreso</option><option>Sueldo</option></select>
         <input type="date" id="mFecha">
         <select id="mCat"></select>
         <input id="mDesc" placeholder="Descripción (ej: Seguro auto)" style="flex:1 1 200px">
@@ -479,12 +479,15 @@ function renderBalance(R) {
   renderManuales();
 }
 function opcionesCat() {
-  const ing = $('mTipo').value === 'Ingreso';
+  const sueldo = $('mTipo').value === 'Sueldo';
+  const ing = sueldo || $('mTipo').value === 'Ingreso';
+  $('mDesc').placeholder = sueldo ? 'Ej: Sueldo noviembre' : 'Descripción (ej: Seguro auto)';
   const fuera = ['Movimiento entre mis cuentas', 'Rechazado (no es gasto)'];
   const lista = S.cats.filter((c) => ing === INGRESO_CATS.includes(c.categoria) && !fuera.includes(c.categoria)).map((c) => c.nombre).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
   const sel = $('mCat'); const prev = sel.value;
   sel.replaceChildren(...lista.map((n) => el('option', { value: n, textContent: n })));
   if (lista.includes(prev)) sel.value = prev;
+  if (sueldo && lista.includes('SUELDO')) sel.value = 'SUELDO';
   $('mVeh').style.display = S.catMap.get(sel.value) === 'Combustible' ? '' : 'none';
   $('mHastaL').style.display = $('mRec').checked ? '' : 'none';
 }
@@ -503,7 +506,7 @@ function renderManuales() {
   }) : [el('tr', {}, el('td', { colSpan: 7, className: 'mut', textContent: 'Aún no agregas movimientos a mano.' }))]));
 }
 function agregarManual() {
-  const o = { tipo: $('mTipo').value, fecha: $('mFecha').value, modalidad: $('mCat').value, categoria: S.catMap.get($('mCat').value) || $('mCat').value, descripcion: $('mDesc').value.trim(), monto: String(nn($('mMonto').value)), recurrente: $('mRec').checked ? 'mensual' : '', hasta: $('mRec').checked ? $('mHasta').value : '', vehiculo: $('mVeh').style.display === 'none' ? '' : $('mVeh').value };
+  const o = { tipo: $('mTipo').value === 'Sueldo' ? 'Ingreso' : $('mTipo').value, fecha: $('mFecha').value, modalidad: $('mCat').value, categoria: S.catMap.get($('mCat').value) || $('mCat').value, descripcion: $('mDesc').value.trim() || ($('mTipo').value === 'Sueldo' ? 'Sueldo' : ''), monto: String(nn($('mMonto').value)), recurrente: $('mRec').checked ? 'mensual' : '', hasta: $('mRec').checked ? $('mHasta').value : '', vehiculo: $('mVeh').style.display === 'none' ? '' : $('mVeh').value };
   if (!o.fecha || !nn(o.monto) || !o.modalidad) { $('mMsg').textContent = 'Indica la fecha, la categoría y el monto.'; return; }
   const b = $('mGuardar'); b.disabled = true; $('mMsg').textContent = 'Guardando…';
   google.script.run.withSuccessHandler((d) => { b.disabled = false; $('mDesc').value = ''; $('mMonto').value = ''; $('mRec').checked = false; $('mHasta').value = ''; $('mMsg').textContent = 'Agregado.'; aplicar(d); })
@@ -583,6 +586,7 @@ $('btnAct').onclick = () => {
 $('btnRecargar').onclick = cargar;
 $('mTipo').onchange = opcionesCat; $('mCat').onchange = opcionesCat; $('mRec').onchange = opcionesCat;
 $('mGuardar').onclick = agregarManual;
+$('btnSueldo').onclick = () => { document.querySelector('[data-t=balance]').click(); $('mTipo').value = 'Sueldo'; opcionesCat(); $('mMonto').scrollIntoView({ block: 'center' }); $('mMonto').focus(); };
 $('fVeh').onchange = () => renderComb(filtrar(S.rows));
 $('btnMasComb').onclick = () => { S.combN += 100; renderComb(filtrar(S.rows)); };
 $('btnLote').onclick = asignarLote;
