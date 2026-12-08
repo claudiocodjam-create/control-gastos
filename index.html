@@ -114,7 +114,7 @@
 
   <section class="pane" id="p-balance">
     <div class="kpis" id="kpisBal"></div>
-    <div class="card"><h2>Ingresos y gastos por mes</h2><div class="chart"><canvas id="chBal"></canvas></div><div class="row" style="margin-top:6px"><label class="mut"><input type="checkbox" id="balFull"> Ver escala completa</label><span class="mut" id="balNota"></span></div><p class="mut">Los gastos se cuentan completos y lo que te devuelven entra como ingreso. No incluye movimientos entre tus cuentas, cobros rechazados ni cargas de combustible que no pagaste tú.</p></div>
+    <div class="card"><h2>Ingresos y gastos por mes</h2><div class="chart"><canvas id="chBal"></canvas></div><div class="row" style="margin-top:6px"><label class="mut"><input type="checkbox" id="balFull"> Ver escala completa</label><span class="mut" id="balNota"></span></div><h2 style="margin-top:14px">Balance por mes</h2><div class="tw"><table><thead><tr><th>Mes</th><th class="n">Ingresos</th><th class="n">Gastos</th><th class="n">Balance</th></tr></thead><tbody id="tbBalMes"></tbody></table></div><p class="mut">Los gastos se cuentan completos y lo que te devuelven entra como ingreso. No incluye movimientos entre tus cuentas, cobros rechazados ni cargas de combustible que no pagaste tú.</p></div>
     <div class="grid2">
       <div class="card"><h2>Gastos por tipo</h2><div class="tw"><table><thead><tr><th>Tipo</th><th class="n">Total</th><th class="n">%</th></tr></thead><tbody id="tbGrupos"></tbody></table></div></div>
       <div class="card"><h2>Ingresos por tipo</h2><div class="tw"><table><thead><tr><th>Tipo</th><th class="n">Total</th><th class="n">Movimientos</th></tr></thead><tbody id="tbIng"></tbody></table></div><p class="mut">Para corregir un ingreso (por ejemplo, marcar una transferencia como sueldo o reembolso), cambia su categoría en Últimos movimientos.</p></div>
@@ -335,7 +335,8 @@ function chart(id, type, labels, datasets, horizontal, lim) {
   const st = datasets.some((d) => d.stack);
   const sc = { x: { stacked: st }, y: { stacked: st } };
   sc[horizontal ? 'x' : 'y'].ticks = { callback: (v) => Math.abs(v) >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e3 ? '$' + Math.round(v / 1e3) + 'k' : '$' + v };
-  if (lim) { sc.y.min = -lim; sc.y.max = lim; }
+  if (lim > 1) { sc.y.min = 0; sc.y.max = lim; }
+  if (lim) sc.x.ticks = { autoSkip: false, maxRotation: 60 };
   S.charts[id] = new Chart($(id), { type, data: { labels, datasets }, options: { indexAxis: horizontal ? 'y' : 'x', maintainAspectRatio: false, plugins: { legend: { display: datasets.length > 1 }, tooltip: { callbacks: { label: (c) => c.dataset.label + ': ' + fmt(c.raw) } } }, scales: sc } });
 }
 function renderUltimos(R) {
@@ -474,10 +475,11 @@ function renderBalance(R) {
   const mi = porMes(ing), mg = porMes(gas); const ks = [...new Set([...mi.keys(), ...mg.keys()])].sort();
   const vals = ks.flatMap((x) => [mi.get(x) || 0, mg.get(x) || 0]).filter((n) => n > 0).sort((a, b) => a - b);
   const p75 = vals.length ? vals[Math.floor(vals.length * 0.75)] : 0, top = vals.length ? vals[vals.length - 1] : 0;
-  const lim = !$('balFull').checked && top > p75 * 4 ? Math.ceil(p75 * 2.5 / 100000) * 100000 : 0;
-  const cortados = lim ? ks.filter((x) => Math.max(mg.get(x) || 0, mi.get(x) || 0, Math.abs((mi.get(x) || 0) - (mg.get(x) || 0))) > lim) : [];
+  const lim = !$('balFull').checked && top > p75 * 4 ? Math.ceil(p75 * 2.5 / 500000) * 500000 : 0;
+  const cortados = lim ? ks.filter((x) => Math.max(mg.get(x) || 0, mi.get(x) || 0) > lim) : [];
   $('balNota').textContent = cortados.length ? 'Recorté ' + cortados.map((x) => lab(x) + ' (gastos ' + fmt(mg.get(x) || 0) + ')').join(', ') + ' para que se vean los demás meses. Toca una barra para ver su valor.' : '';
-  chart('chBal', 'bar', ks.map(lab), [{ label: 'Ingresos', data: ks.map((x) => mi.get(x) || 0), backgroundColor: '#3f7d4e' }, { label: 'Gastos', data: ks.map((x) => mg.get(x) || 0), backgroundColor: '#c96442' }, { type: 'line', label: 'Balance', data: ks.map((x) => (mi.get(x) || 0) - (mg.get(x) || 0)), borderColor: '#1f1e1d', backgroundColor: '#1f1e1d' }], false, lim);
+  chart('chBal', 'bar', ks.map(lab), [{ label: 'Ingresos', data: ks.map((x) => mi.get(x) || 0), backgroundColor: '#3f7d4e' }, { label: 'Gastos', data: ks.map((x) => mg.get(x) || 0), backgroundColor: '#c96442' }], false, lim || 1);
+  $('tbBalMes').replaceChildren(...ks.slice().reverse().map((x) => { const b = (mi.get(x) || 0) - (mg.get(x) || 0); return el('tr', {}, el('td', { textContent: lab(x) }), el('td', { className: 'n', textContent: fmt(mi.get(x) || 0) }), el('td', { className: 'n', textContent: fmt(mg.get(x) || 0) }), el('td', { className: 'n', textContent: fmt(b), style: 'color:' + (b < 0 ? '#8a2c1b' : '#245c34') })); }));
   const g = new Map(); gas.forEach((x) => { const kk = grupoDe(cat(x)); g.set(kk, (g.get(kk) || 0) + x.monto); });
   $('tbGrupos').replaceChildren(...[...g].sort((a, b) => b[1] - a[1]).map(([kk, v]) => el('tr', {}, el('td', { textContent: kk }), el('td', { className: 'n', textContent: fmt(v) }), el('td', { className: 'n', textContent: (tg ? Math.round(v / tg * 100) : 0) + '%' }))));
   const gi = new Map(); ing.forEach((x) => { const c = cat(x); const kk = INGRESO_CATS.includes(c) ? c : 'Otros ingresos'; const o = gi.get(kk) || { t: 0, n: 0 }; o.t += x.monto; o.n++; gi.set(kk, o); });
