@@ -89,6 +89,7 @@
   <nav class="tabs" id="tabs">
     <button class="tab on" data-t="resumen">Resumen</button>
     <button class="tab" data-t="balance">Ingresos y gastos</button>
+    <button class="tab" data-t="ingresos">Ingresos</button>
     <button class="tab" data-t="comb">Combustible</button>
     <button class="tab" data-t="viajes">Por viaje</button>
     <button class="tab" data-t="cats">Por categoría</button>
@@ -152,6 +153,18 @@
       </div>
       <div id="mMsg" class="mut" style="margin-top:6px"></div>
       <div class="tw" style="margin-top:10px"><table><thead><tr><th>Desde</th><th>Tipo</th><th>Categoría</th><th>Descripción</th><th class="n">Monto</th><th>Se repite</th><th></th></tr></thead><tbody id="tbMan"></tbody></table></div>
+    </div>
+  </section>
+
+  <section class="pane" id="p-ingresos">
+    <div class="kpis" id="kpisIng"></div>
+    <div class="card"><h2>Ingresos por mes</h2><div class="chart"><canvas id="chIng"></canvas></div></div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Todos tus ingresos</h2>
+        <div class="row"><select id="iTipo"><option value="">Todos los tipos</option></select><input id="iQ" placeholder="Buscar (ej: Bullmak)" style="width:170px"></div></div>
+      <div class="tw" style="margin-top:8px"><table><thead><tr><th>Fecha</th><th>De quién / detalle</th><th>Tipo</th><th>Origen</th><th class="n">Monto</th></tr></thead><tbody id="tbIngList"></tbody></table></div>
+      <div class="row" style="margin-top:8px"><button class="btn" id="iMas">Ver más</button><span class="mut" id="iInfo"></span></div>
+      <p class="mut">Usa los filtros de arriba (año, fechas) para cambiar el período. Para cambiar el tipo de un ingreso, cámbialo en Últimos movimientos.</p>
     </div>
   </section>
 
@@ -525,6 +538,34 @@ $('bRevisar').onclick = () => {
   const b = $('bRevisar'); b.disabled = true; $('bMsg').textContent = 'Revisando el correo…';
   google.script.run.withSuccessHandler((d) => { b.disabled = false; $('bMsg').textContent = 'Listo.'; aplicar(d); }).withFailureHandler((e) => { b.disabled = false; $('bMsg').textContent = 'No se pudo revisar: ' + e.message; }).revisarBoletasAhora();
 };
+let iN = 40;
+function renderIngresos(R) {
+  const tipoDe = (r) => { const c = cat(r); return INGRESO_CATS.includes(c) ? c : 'Otros ingresos'; };
+  const ing = R.filter(esIngreso).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+  const tot = ing.reduce((s, x) => s + x.monto, 0);
+  const meses = new Set(ing.map((x) => x.fecha.slice(0, 7)));
+  const suel = ing.filter((x) => tipoDe(x) === 'Sueldo').reduce((s, x) => s + x.monto, 0);
+  const k = [['Total ingresos', fmt(tot), ing.length + ' movimientos'], ['Promedio mensual', fmt(meses.size ? tot / meses.size : 0), 'en ' + meses.size + ' meses con ingresos'],
+    ['Sueldos', fmt(suel), (tot ? Math.round(suel / tot * 100) : 0) + '% del total'], ['Otros ingresos', fmt(tot - suel), 'transferencias, reembolsos, boletas']];
+  $('kpisIng').replaceChildren(...k.map(([t, v, s]) => el('div', { className: 'card kpi' }, el('div', { className: 'mut', textContent: t }), el('div', { className: 'n', textContent: v }), el('div', { className: 'mut', textContent: s }))));
+  const ks = [...meses].sort();
+  const tipos = INGRESO_CATS.filter((t) => ing.some((x) => tipoDe(x) === t));
+  const col = { 'Sueldo': '#3f7d4e', 'Ingresos (transferencias)': '#6f9fc9', 'Reembolsos': '#c9a14a', 'Otros ingresos': '#9b7bb8' };
+  chart('chIng', 'bar', ks.map(lab), tipos.map((t) => ({ label: t, stack: 'i', backgroundColor: col[t] || '#888', data: ks.map((m) => ing.filter((x) => tipoDe(x) === t && x.fecha.slice(0, 7) === m).reduce((s, x) => s + x.monto, 0)) })), false, 0);
+  const sel = $('iTipo'); const pv = sel.value;
+  sel.replaceChildren(el('option', { value: '', textContent: 'Todos los tipos' }), ...tipos.map((t) => el('option', { value: t, textContent: t })));
+  if (tipos.includes(pv)) sel.value = pv;
+  const q = $('iQ').value.trim().toLowerCase();
+  const fil = ing.filter((x) => (!sel.value || tipoDe(x) === sel.value) && (!q || String(x.comercio).toLowerCase().includes(q)));
+  const origen = (r) => r.medio === 'Boleta honorarios' ? 'Boleta de honorarios' : r.banco === 'Manual' ? (r.medio && r.medio !== 'Manual' ? r.medio : 'Anotado a mano') : (r.banco || '');
+  $('tbIngList').replaceChildren(...(fil.length ? fil.slice(0, iN).map((r) => el('tr', {}, el('td', { textContent: fd(r.fecha) }), el('td', { className: 'c', textContent: r.comercio }), el('td', { textContent: tipoDe(r) }), el('td', { className: 'mut', textContent: origen(r) }), el('td', { className: 'n', textContent: fmt(r.monto), style: 'color:#245c34' })))
+    : [el('tr', {}, el('td', { colSpan: 5, className: 'mut', textContent: 'No hay ingresos con estos filtros.' }))]));
+  $('iInfo').textContent = 'Mostrando ' + Math.min(iN, fil.length) + ' de ' + fil.length + ' · ' + fmt(fil.reduce((s, x) => s + x.monto, 0));
+  $('iMas').style.display = fil.length > iN ? '' : 'none';
+}
+$('iTipo').onchange = () => { iN = 40; render(); };
+let tqi; $('iQ').oninput = () => { clearTimeout(tqi); tqi = setTimeout(() => { iN = 40; render(); }, 300); };
+$('iMas').onclick = () => { iN += 60; render(); };
 function renderBalance(R) {
   const ing = R.filter(esIngreso), gas = R.filter(esGasto);
   const ti = ing.reduce((s, x) => s + x.monto, 0), tg = gas.reduce((s, x) => s + x.monto, 0);
@@ -626,7 +667,7 @@ function asignarLote() {
 function render() {
   renderFiltros();
   const R = filtrar(S.rows), RG = R.filter(cuenta);
-  renderResumen(RG, R); renderViajes(RG); renderCats(RG); renderCobrar(); renderBalance(R); renderComb(R);
+  renderResumen(RG, R); renderViajes(RG); renderCats(RG); renderCobrar(); renderBalance(R); renderIngresos(R); renderComb(R);
 }
 
 // ---------- Eventos ----------
