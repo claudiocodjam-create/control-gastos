@@ -489,7 +489,7 @@ function renderBoletas() {
   const vig = B.filter((b) => b.estado !== 'Anulada');
   const recib = (b) => nn(b.retiene_emisor === 'S' ? b.bruto : b.liquido);
   const pc = vig.filter((b) => b.estado === 'Por cobrar');
-  const delAnio = vig.filter((b) => String(b.fecha_emision).startsWith(anio));
+  const delAnio = vig.filter((b) => b.folio && String(b.fecha_emision).startsWith(anio));
   const k = [['Por cobrar', fmt(pc.reduce((s, b) => s + recib(b), 0)), pc.length + (pc.length === 1 ? ' boleta' : ' boletas')],
     ['Retenido ' + anio, fmt(delAnio.reduce((s, b) => s + nn(b.retencion), 0)), 'impuesto ya pagado al SII (cuenta para la Operación Renta)'],
     ['Boletas ' + anio, fmt(delAnio.reduce((s, b) => s + nn(b.bruto), 0)), delAnio.length + ' emitidas, monto bruto']];
