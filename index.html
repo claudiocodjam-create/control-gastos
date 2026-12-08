@@ -46,6 +46,7 @@
   .msg { padding:8px 12px; border-radius:8px; font-size:13px; }
   .msg.err { background:#fbe9e7; color:#8a2c1b; }
   .msg.ok { background:#e8f3ea; color:#245c34; }
+  .msg.warn { background:#fff4e0; color:#7a4b00; margin-top:6px; }
   tr.sel td { font-weight:600; }
   .load { padding:40px; text-align:center; color:var(--mut); }
 </style>
@@ -118,6 +119,22 @@
     <div class="grid2">
       <div class="card"><h2>Gastos por tipo</h2><div class="tw"><table><thead><tr><th>Tipo</th><th class="n">Total</th><th class="n">%</th></tr></thead><tbody id="tbGrupos"></tbody></table></div></div>
       <div class="card"><h2>Ingresos por tipo</h2><div class="tw"><table><thead><tr><th>Tipo</th><th class="n">Total</th><th class="n">Movimientos</th></tr></thead><tbody id="tbIng"></tbody></table></div><p class="mut">Para corregir un ingreso (por ejemplo, marcar una transferencia como sueldo o reembolso), cambia su categoría en Últimos movimientos.</p></div>
+    </div>
+    <div class="card" id="cardBol">
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Boletas de honorarios</h2><button class="btn" id="bRevisar">Revisar correo ahora</button></div>
+      <p class="mut">Se cargan solas desde la copia que te manda el SII. Cada boleta cuenta una sola vez como ingreso, en el mes en que te pagan: si ya registraste ese sueldo a mano o llegó por el banco, la boleta se enlaza a ese ingreso y no se suma de nuevo.</p>
+      <div class="kpis" id="kpisBol"></div>
+      <div id="bAvisos"></div>
+      <div class="tw" style="margin-top:8px"><table><thead><tr><th>N°</th><th>Emitida</th><th>Para</th><th class="n">Líquido</th><th class="n">Retención</th><th>Estado</th><th></th></tr></thead><tbody id="tbBol"></tbody></table></div>
+      <h2 style="margin-top:14px">Anotar boleta por emitir o por cobrar</h2>
+      <div class="row">
+        <input id="bRec" placeholder="Para quién (ej: Ironman Valdivia)" style="flex:1 1 180px">
+        <input id="bDesc" placeholder="Detalle (opcional)" style="flex:1 1 160px">
+        <input type="number" id="bLiq" placeholder="Líquido que recibes" min="0" step="1" style="width:150px">
+        <input type="date" id="bFecha">
+        <button class="btn pri" id="bGuardar">Anotar</button>
+      </div>
+      <div id="bMsg" class="mut" style="margin-top:6px"></div>
     </div>
     <div class="card">
       <div class="row" style="justify-content:space-between"><h2 style="margin:0">Agregar gasto, ingreso o sueldo</h2><button class="btn pri" id="btnSueldo">+ Registrar sueldo</button></div>
@@ -263,7 +280,7 @@ function infoAct(d) {
 }
 function aplicar(d) {
   {
-    S.rows = d.rows; S.miZona = d.miZona; S.vehiculos = d.vehiculos || []; S.manuales = d.manuales || [];
+    S.rows = d.rows; S.miZona = d.miZona; S.vehiculos = d.vehiculos || []; S.manuales = d.manuales || []; S.boletas = d.boletas || []; S.pagosSB = d.pagosSinBoleta || [];
     S.marcas = new Map(d.marcas.map((m) => [String(m.id), m]));
     S.cats = d.categorias.filter((c) => c.nombre).sort((a, b) => (Number(a.orden) || 0) - (Number(b.orden) || 0));
     S.catMap = new Map(S.cats.map((c) => [c.nombre, c.categoria || c.nombre]));
@@ -466,6 +483,48 @@ function exportarPdf() {
 }
 
 // ---------- Ingresos y gastos ----------
+function renderBoletas() {
+  const B = (S.boletas || []).filter((b) => b.id);
+  const anio = new Date().getFullYear().toString();
+  const vig = B.filter((b) => b.estado !== 'Anulada');
+  const recib = (b) => nn(b.retiene_emisor === 'S' ? b.bruto : b.liquido);
+  const pc = vig.filter((b) => b.estado === 'Por cobrar');
+  const delAnio = vig.filter((b) => String(b.fecha_emision).startsWith(anio));
+  const k = [['Por cobrar', fmt(pc.reduce((s, b) => s + recib(b), 0)), pc.length + (pc.length === 1 ? ' boleta' : ' boletas')],
+    ['Retenido ' + anio, fmt(delAnio.reduce((s, b) => s + nn(b.retencion), 0)), 'impuesto ya pagado al SII (cuenta para la Operación Renta)'],
+    ['Boletas ' + anio, fmt(delAnio.reduce((s, b) => s + nn(b.bruto), 0)), delAnio.length + ' emitidas, monto bruto']];
+  $('kpisBol').replaceChildren(...k.map(([t, v, s]) => el('div', { className: 'card kpi' }, el('div', { className: 'mut', textContent: t }), el('div', { className: 'n', textContent: v }), el('div', { className: 'mut', textContent: s }))));
+  const av = (S.pagosSB || []).map((p) => el('div', { className: 'msg warn', textContent: 'Pago de ' + p.pagador + ' por ' + fmt(p.monto) + ' el ' + fd(p.fecha) + ' sin boleta emitida. Cuando la emitas se enlaza sola.' }));
+  $('bAvisos').replaceChildren(...av);
+  const fila = (b) => {
+    const est = el('td', {});
+    if (b.estado === 'Por cobrar') {
+      const bp = el('button', { className: 'btn', textContent: 'Me pagaron' });
+      bp.onclick = () => { const f = prompt('¿Qué día te pagaron? (AAAA-MM-DD)', new Date().toISOString().slice(0, 10)); if (!f) return; enviarBol({ id: b.id, estado: 'Pagada', fecha_pago: f }, 'Marcada como pagada.'); };
+      est.append(el('span', { textContent: 'Por cobrar ', style: 'color:#8a5a00;font-weight:600' }), bp);
+      if (!b.folio) { const bx = el('button', { className: 'btn', textContent: '×', title: 'Quitar' }); bx.onclick = () => { if (confirm('¿Quitar esta boleta anotada?')) enviarBol({ id: b.id, estado: 'Borrar' }, 'Quitada.'); }; est.append(' ', bx); }
+    } else est.append(el('span', { textContent: b.estado === 'Pagada' ? 'Pagada ' + (b.fecha_pago ? fd(b.fecha_pago) : '') : b.estado, style: 'color:' + (b.estado === 'Pagada' ? '#245c34' : '#8a2c1b') }));
+    const para = el('td', {}, el('div', { textContent: b.receptor }), el('div', { className: 'mut', textContent: [b.descripcion, b.nota, b.folio ? '' : 'Por emitir'].filter(Boolean).join(' · ') }));
+    return el('tr', {}, el('td', { textContent: b.folio || '—' }), el('td', { textContent: b.fecha_emision ? fd(b.fecha_emision) : '' }), para,
+      el('td', { className: 'n', textContent: fmt(recib(b)) }), el('td', { className: 'n', textContent: fmt(nn(b.retencion)) }), est, el('td', {}));
+  };
+  $('tbBol').replaceChildren(...(B.length ? B.map(fila) : [el('tr', {}, el('td', { colSpan: 7, className: 'mut', textContent: 'Sin boletas todavía.' }))]));
+  if (!$('bFecha').value) $('bFecha').value = new Date().toISOString().slice(0, 10);
+}
+function enviarBol(o, ok) {
+  $('bMsg').textContent = 'Guardando…';
+  google.script.run.withSuccessHandler((d) => { $('bMsg').textContent = ok; aplicar(d); }).withFailureHandler((e) => { $('bMsg').textContent = 'No se pudo guardar: ' + e.message; }).guardarBoleta(o);
+}
+$('bGuardar').onclick = () => {
+  const o = { receptor: $('bRec').value.trim(), descripcion: $('bDesc').value.trim(), liquido: String(nn($('bLiq').value)), fecha_emision: $('bFecha').value };
+  if (!o.receptor || !nn(o.liquido)) { $('bMsg').textContent = 'Indica para quién y el monto líquido.'; return; }
+  $('bRec').value = ''; $('bDesc').value = ''; $('bLiq').value = '';
+  enviarBol(o, 'Anotada como por cobrar. Cuando emitas la boleta en el SII se completa sola.');
+};
+$('bRevisar').onclick = () => {
+  const b = $('bRevisar'); b.disabled = true; $('bMsg').textContent = 'Revisando el correo…';
+  google.script.run.withSuccessHandler((d) => { b.disabled = false; $('bMsg').textContent = 'Listo.'; aplicar(d); }).withFailureHandler((e) => { b.disabled = false; $('bMsg').textContent = 'No se pudo revisar: ' + e.message; }).revisarBoletasAhora();
+};
 function renderBalance(R) {
   const ing = R.filter(esIngreso), gas = R.filter(esGasto);
   const ti = ing.reduce((s, x) => s + x.monto, 0), tg = gas.reduce((s, x) => s + x.monto, 0);
@@ -484,7 +543,7 @@ function renderBalance(R) {
   $('tbGrupos').replaceChildren(...[...g].sort((a, b) => b[1] - a[1]).map(([kk, v]) => el('tr', {}, el('td', { textContent: kk }), el('td', { className: 'n', textContent: fmt(v) }), el('td', { className: 'n', textContent: (tg ? Math.round(v / tg * 100) : 0) + '%' }))));
   const gi = new Map(); ing.forEach((x) => { const c = cat(x); const kk = INGRESO_CATS.includes(c) ? c : 'Otros ingresos'; const o = gi.get(kk) || { t: 0, n: 0 }; o.t += x.monto; o.n++; gi.set(kk, o); });
   $('tbIng').replaceChildren(...[...gi].sort((a, b) => b[1].t - a[1].t).map(([kk, o]) => el('tr', {}, el('td', { textContent: kk }), el('td', { className: 'n', textContent: fmt(o.t) }), el('td', { className: 'n', textContent: o.n }))));
-  renderManuales();
+  renderManuales(); renderBoletas();
 }
 function opcionesCat() {
   const sueldo = $('mTipo').value === 'Sueldo';
